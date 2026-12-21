@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="256" height="256">
+  <defs>
+    <linearGradient id="space" x2=".65" y2="1">
+      <stop stop-color="#303467"/>
+      <stop offset="1" stop-color="#090d29"/>
+    </linearGradient>
+    <radialGradient id="planet" cx=".36" cy=".1" r=".94">
+      <stop stop-color="#fff1ad"/>
+      <stop offset=".47" stop-color="#ffba61"/>
+      <stop offset=".78" stop-color="#f87351"/>
+      <stop offset="1" stop-color="#ae4162"/>
+    </radialGradient>
+    <linearGradient id="ice" x2=".2" y2="1">
+      <stop stop-color="#ffba76"/>
+      <stop offset="1" stop-color="#fff9db"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="46" height="46" rx="12" fill="url(#space)"/>
+  <g transform="rotate(-27 24 24)">
+    <path d="M4.5 24A19.5 5.8 0 0 1 43.5 24" fill="none" stroke="url(#ice)" stroke-width="2.6"/>
+    <circle cx="24" cy="24" r="12.7" fill="url(#planet)"/>
+    <path fill="#191834" d="M11.3 24Q24 28.8 36.7 24A12.7 12.7 0 0 1 35.65 29Q24 32 12.35 29A12.7 12.7 0 0 1 11.3 24Z"/>
+    <path fill="url(#ice)" d="M3.2 23.95H5.8C5.8 29.3 42.2 29.3 42.2 23.95H44.8C44.8 34 3.2 34 3.2 24Z"/>
+  </g>
+</svg>

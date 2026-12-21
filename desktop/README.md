@@ -6,7 +6,7 @@
 powershell.exe -NoProfile -File .\desktop\build.ps1
 ```
 
-脚本下载固定版本的 WebView2 SDK 和 NSIS，校验 SHA-256 后使用系统的 C# 编译器打包。安装包生成在 `outputs\HAPI-Workbench-Setup-x64.exe`。安装前请关闭旧窗口。安装程序使用当前用户的目录，不会安装后端服务或写入登录凭据。
+脚本下载固定版本的 WebView2 SDK 和 NSIS，校验 SHA-256 后使用系统的 C# 编译器打包。安装包生成在 `outputs\Xinghuan-Setup-x64.exe`。安装前请关闭旧窗口。安装程序使用当前用户的目录，不会安装后端服务或写入登录凭据。
 
 ## 本机
 

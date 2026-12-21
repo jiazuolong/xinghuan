@@ -41,4 +41,4 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if ($LASTEXITCODE) { throw 'Compilation failed' }
 & "$env:NSISDIR\makensis.exe" /V2 /INPUTCHARSET UTF8 Setup.nsi
 if ($LASTEXITCODE) { throw 'Packaging failed' }
-Get-FileHash -LiteralPath '..\outputs\HAPI-Workbench-Setup-x64.exe' -Algorithm SHA256
+Get-FileHash -LiteralPath '..\outputs\Xinghuan-Setup-x64.exe' -Algorithm SHA256

@@ -5,9 +5,9 @@ using System.Reflection;
 using System.Windows.Forms;
 using Microsoft.VisualBasic.ApplicationServices;
 
-[assembly: AssemblyTitle("HAPI Workbench")]
-[assembly: AssemblyProduct("HAPI Workbench")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyTitle("星环")]
+[assembly: AssemblyProduct("星环")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 internal sealed class Program : WindowsFormsApplicationBase
 {
@@ -54,8 +54,8 @@ internal sealed class Workbench : Form
             header.ClientSize.Width, header.Height - 1);
         header.Controls.Add(new PictureBox { Image = Icon.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom,
             Bounds = new Rectangle(18, 14, 30, 30) });
-        header.Controls.Add(new Label { Text = "HAPI Workbench", ForeColor = ink,
-            Font = new Font("Segoe UI", 12, FontStyle.Bold), Bounds = new Rectangle(56, 0, 150, 56),
+        header.Controls.Add(new Label { Text = "星环", ForeColor = ink,
+            Font = new Font("Microsoft YaHei UI", 13, FontStyle.Bold), Bounds = new Rectangle(56, 0, 60, 56),
             TextAlign = ContentAlignment.MiddleLeft });
         home = Tool("会话列表", 92, 206);
         reconnect = Tool("重新连接", 92, 106);
@@ -93,7 +93,7 @@ internal sealed class Workbench : Form
         content.Controls.Add(pane);
         var button = Tool(title, local ? 86 : 116, 0);
         button.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-        button.Left = local ? 226 : 316;
+        button.Left = local ? 126 : 216;
         pane.Changed += () => { if (active == pane) home.Enabled = pane.Ready; };
         bool opened = false;
         button.Click += (s, e) => {
@@ -107,7 +107,7 @@ internal sealed class Workbench : Form
             selected = button;
             button.BackColor = Color.FromArgb(216, 245, 237);
             button.ForeColor = accent;
-            Text = "HAPI Workbench  ·  " + (local ? "本机（独立）" : title);
+            Text = "星环  ·  " + (local ? "本机（独立）" : title);
             pane.Show();
             pane.BringToFront();
             home.Enabled = pane.Ready;

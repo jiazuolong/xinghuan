@@ -164,7 +164,7 @@ internal sealed class Workspace : Panel
         Uri link;
         if (!Uri.TryCreate(address, UriKind.Absolute, out link) || link.Scheme != "https" ||
             link.IsLoopback || link.UserInfo.Length != 0) return;
-        if (MessageBox.Show(this, "在默认浏览器中打开 " + link.IdnHost + " 的链接？", "HAPI Workbench",
+        if (MessageBox.Show(this, "在默认浏览器中打开 " + link.IdnHost + " 的链接？", "星环",
             MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
         try { Process.Start(new ProcessStartInfo(link.AbsoluteUri) { UseShellExecute = true }); }
         catch { MessageBox.Show(this, "无法打开链接，请检查默认浏览器。"); }
