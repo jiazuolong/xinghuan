@@ -1,25 +1,36 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="256" height="256">
   <defs>
     <linearGradient id="space" x2=".65" y2="1">
-      <stop stop-color="#303467"/>
-      <stop offset="1" stop-color="#090d29"/>
+      <stop stop-color="#202c50"/>
+      <stop offset="1" stop-color="#06091b"/>
     </linearGradient>
-    <radialGradient id="planet" cx=".36" cy=".1" r=".94">
-      <stop stop-color="#fff1ad"/>
-      <stop offset=".47" stop-color="#ffba61"/>
-      <stop offset=".78" stop-color="#f87351"/>
-      <stop offset="1" stop-color="#ae4162"/>
+    <radialGradient id="planet" cx=".08" cy=".28" r=".96">
+      <stop stop-color="#fff7cb"/>
+      <stop offset=".38" stop-color="#ffda8c"/>
+      <stop offset=".61" stop-color="#d79b58"/>
+      <stop offset=".85" stop-color="#59435a"/>
+      <stop offset="1" stop-color="#272644"/>
     </radialGradient>
-    <linearGradient id="ice" x2=".2" y2="1">
-      <stop stop-color="#ffba76"/>
-      <stop offset="1" stop-color="#fff9db"/>
+    <linearGradient id="ice">
+      <stop stop-color="#deb781"/>
+      <stop offset=".43" stop-color="#fffbe3"/>
+      <stop offset=".78" stop-color="#ffdf9d"/>
+      <stop offset="1" stop-color="#bc9064"/>
     </linearGradient>
+    <clipPath id="globe"><circle cx="24" cy="24" r="12.7"/></clipPath>
   </defs>
   <rect x="1" y="1" width="46" height="46" rx="12" fill="url(#space)"/>
   <g transform="rotate(-27 24 24)">
-    <path d="M4.5 24A19.5 5.8 0 0 1 43.5 24" fill="none" stroke="url(#ice)" stroke-width="2.6"/>
-    <circle cx="24" cy="24" r="12.7" fill="url(#planet)"/>
-    <path fill="#191834" d="M11.3 24Q24 28.8 36.7 24A12.7 12.7 0 0 1 35.65 29Q24 32 12.35 29A12.7 12.7 0 0 1 11.3 24Z"/>
-    <path fill="url(#ice)" d="M3.2 23.95H5.8C5.8 29.3 42.2 29.3 42.2 23.95H44.8C44.8 34 3.2 34 3.2 24Z"/>
+    <path fill="url(#ice)" fill-rule="evenodd" d="
+      M2 24a22 7.6 0 1 1 44 0a22 7.6 0 1 1-44 0
+      M3.6 24a20.4 6.6 0 1 1 40.8 0a20.4 6.6 0 1 1-40.8 0
+      M4.6 24a19.4 6 0 1 1 38.8 0a19.4 6 0 1 1-38.8 0
+      M8.4 24a15.6 3.3 0 1 1 31.2 0a15.6 3.3 0 1 1-31.2 0"/>
+    <g clip-path="url(#globe)">
+      <circle cx="24" cy="24" r="12.7" fill="url(#planet)"/>
+      <path fill="#fff1ba" opacity=".16" d="M10 17Q21 22 38 17V18Q24 23 10 18ZM10 19Q23 24 38 19V22Q24 26 10 22Z"/>
+      <path fill="#100f28" opacity=".86" d="M10 23Q24 27 38 23V31H10Z"/>
+    </g>
+    <path fill="url(#ice)" d="M2 24a22 7.6 0 0 0 44 0h-1.6a20.4 6.6 0 0 1-40.8 0ZM4.6 24a19.4 6 0 0 0 38.8 0h-3.8a15.6 3.3 0 0 1-31.2 0Z"/>
   </g>
 </svg>
