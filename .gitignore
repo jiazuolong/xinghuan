@@ -1,0 +1,36 @@
+# Local research, output files and machine-specific launchers
+/work/
+/outputs/
+/local/
+
+# Account, session and runtime data
+.hapi/
+.codex/
+.ssh/
+.env
+.env.*
+!.env.example
+auth.json
+settings.local.*
+*.pem
+*.key
+*.pfx
+*.p12
+*.log
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Build outputs and local tools
+node_modules/
+.venv/
+__pycache__/
+dist/
+build/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
