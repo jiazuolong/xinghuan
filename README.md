@@ -4,9 +4,11 @@ HAPI Workbench 是 [HAPI](https://github.com/tiann/hapi) 的非官方 Windows �
 
 ## Windows 桌面版
 
-1. 准备 Windows x64、.NET Framework 4.8、WebView2 运行时、HAPI Hub、Runner 和已登录的 Codex。客户端安装包仅包含桌面程序及其依赖，已测试 HAPI 0.37.3。
-2. [构建安装包](desktop/README.md)，运行 `HAPI-Workbench-Setup-x64.exe`。程序会为当前用户创建桌面和开始菜单快捷方式。
-3. 打开 **HAPI Workbench**，在顶部选择 **本机** 或已配置的服务器。点左上角 **＋**，选择工作目录，确认代理是 **Codex**，然后创建会话。已有会话可直接从左侧打开。
+1. 准备支持 MXC 的 Windows x64、.NET Framework 4.8、WebView2 运行时、HAPI 和 Codex CLI。已测试 HAPI 0.37.3 和 Codex CLI 0.177.3。
+2. [构建安装包并配置独立登录](desktop/README.md)。安装程序会为当前用户创建桌面和开始菜单快捷方式。
+3. 打开 **HAPI Workbench**，看到 **本机（独立）** 后点左上角 **＋**，选择工作目录，确认代理是 **Codex**，然后创建会话。使用服务器时先点顶部对应标签。
+
+从 1.1 开始，本机工作台使用自己的 Hub、Runner 和 Codex 数据目录。既有会话保留在创建它们的应用中。项目文件夹仍可共用，编辑同一个文件时要避免多个会话同时写入。桌面版不会向其他应用导入会话。
 
 顶部的 **会话列表** 可以返回首页，**重新连接** 会重新验证当前工作台并加载会话列表。重新连接前请保存未发送的输入。关闭窗口不会停止 Hub、Runner 或正在执行的任务。可以从 Windows 的“已安装的应用”卸载客户端。
 
@@ -21,7 +23,7 @@ HAPI Workbench 是 [HAPI](https://github.com/tiann/hapi) 的非官方 Windows �
 
 ## 第一次使用
 
-1. 参考 [HAPI 安装说明](https://github.com/tiann/hapi/blob/main/docs/guide/installation.md) 启动 Hub 和 Runner。在执行任务的机器上完成 [Codex 官方登录](https://learn.chatgpt.com/docs/auth)。
+1. 参考 [HAPI 安装说明](https://github.com/tiann/hapi/blob/main/docs/guide/installation.md) 准备运行程序。桌面客户端会按需启动专用的本机 Hub 和 Runner。服务器需要单独设置服务和 [Codex 登录](https://learn.chatgpt.com/docs/auth)。
 2. 新建 Codex 会话，选择一个空的测试目录。
 3. 按[工作台验收步骤](docs/checklist.md)检查对话、文件读写、命令执行和审批。
 

@@ -150,7 +150,9 @@ internal sealed class Workspace : Panel
         } catch (InvalidDataException) {
             Failed("无法确认工作台身份，已停止连接。请检查端口占用和 HAPI 配置。");
         } catch (FileNotFoundException) {
-            Failed("本机未检测到 HAPI 服务。请先启动本机 Hub 和 Runner。");
+            Failed("找不到本机 HAPI 或 Codex CLI，请检查安装位置。");
+        } catch (UnauthorizedAccessException) {
+            Failed("请检查独立目录的访问权限和原 Codex 账号的登录状态，再重新连接。");
         } catch (Exception) {
             Failed(local ? "请检查本机 HAPI 和 Codex 是否已安装，工作目录是否可用。"
                          : "请确认服务器已开机且 SSH 可连接，再点下方按钮。\n本机工作台可继续使用。");

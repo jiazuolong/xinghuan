@@ -10,7 +10,26 @@ powershell.exe -NoProfile -File .\desktop\build.ps1
 
 ## 本机
 
-默认连接 `http://127.0.0.1:3006`。客户端检查监听进程及 Hub 身份，使用当前用户的 `.hapi` 配置。请将 Hub 绑定到 IPv4 回环地址并启动 Runner。若电脑上已有 `%LOCALAPPDATA%\Programs\HAPI\Start-HAPI.ps1`，客户端会先运行该脚本并传入 `-NoBrowser` 来启动或检查服务。脚本需要支持此选项且启动失败时要报错。
+将 HAPI 的 Windows 可执行文件放在 `%LOCALAPPDATA%\Programs\HAPI\hapi.exe`。本机使用 npm 全局安装的 `@openai/codex` 及其 win32-x64 原生程序。启动器由 Windows PowerShell 5.1 运行，仅在子进程中设置环境变量，不会修改 Windows 全局变量或原有服务。
+
+| 用途 | 工作台使用的位置 |
+| --- | --- |
+| 仅在本机监听的 Hub | `http://127.0.0.1:3007` |
+| HAPI 会话、运行日志及服务设置 | `%LOCALAPPDATA%\HapiWorkbench\Local\Hub` |
+| Codex 历史、配置及登录 | `%LOCALAPPDATA%\HapiWorkbench\Local\Codex` |
+| 项目文件 | 当前用户“文档”目录中的 `HAPI-Try` |
+
+第一次打开后，客户端会创建专用目录并验证 Hub 和 Runner。首次配置使用 Codex 的 [Windows MXC 沙箱](https://developers.openai.com/codex/windows/)，权限模式为 Default。工作台不会读取或迁移桌面端的历史记录。两个环境若使用同一个项目目录，项目内的代码和项目级配置仍是共享的。
+
+在新电脑上，先打开一次工作台。在单独的 PowerShell 窗口内运行以下命令，完成 [Codex 登录](https://developers.openai.com/codex/auth/) 后关闭该终端，在工作台点 **重新连接**。变量只作用于该终端及子进程。
+
+```powershell
+$env:CODEX_HOME = Join-Path $env:LOCALAPPDATA 'HapiWorkbench\Local\Codex'
+codex login
+codex login status
+```
+
+已有本机登录集成的设备无需重复登录。若存在用户自行配置的 `Local\Sync-Login.ps1`，启动器会在打开或重新连接本机工作台时执行它。安装包不包含此脚本和账号信息。只使用自己信任的登录脚本，请勿复制含有刷新令牌的整份登录文件。
 
 ## 可选的远程工作台
 
@@ -23,5 +42,6 @@ powershell.exe -NoProfile -File .\desktop\build.ps1
 ## 验收
 
 - 分别从桌面和开始菜单打开，确认只有一个程序窗口。点 **＋** 检查默认代理，再返回会话列表。
+- 用测试目录创建新会话，核对工作台的 Codex 会话目录和数据库中存在该会话，其他应用的本地历史中没有相同 ID。重启专用服务后检查 Runner 进程和在线机器是否匹配。
 - 测试 **重新连接**，确认本机会话仍可访问。若配置了服务器，验证远程服务不可用时可以切回本机。
 - 按[工作台验收步骤](../docs/checklist.md)检查实际执行机器、文件读写和审批。

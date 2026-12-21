@@ -7,7 +7,7 @@ using Microsoft.VisualBasic.ApplicationServices;
 
 [assembly: AssemblyTitle("HAPI Workbench")]
 [assembly: AssemblyProduct("HAPI Workbench")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 internal sealed class Program : WindowsFormsApplicationBase
 {
@@ -107,7 +107,7 @@ internal sealed class Workbench : Form
             selected = button;
             button.BackColor = Color.FromArgb(216, 245, 237);
             button.ForeColor = accent;
-            Text = "HAPI Workbench  ·  " + title;
+            Text = "HAPI Workbench  ·  " + (local ? "本机（独立）" : title);
             pane.Show();
             pane.BringToFront();
             home.Enabled = pane.Ready;

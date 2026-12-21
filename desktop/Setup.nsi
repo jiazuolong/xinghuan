@@ -9,15 +9,15 @@ OutFile "..\outputs\HAPI-Workbench-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\HapiWorkbench"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-VIProductVersion "1.0.0.0"
+VIProductVersion "1.1.0.0"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "FileDescription" "${APP} 安装程序"
-VIAddVersionKey "FileVersion" "1.0.0"
+VIAddVersionKey "FileVersion" "1.1.0"
 VIAddVersionKey "LegalCopyright" "HAPI Workbench contributors"
 !define MUI_ICON "Workbench.ico"
 !define MUI_UNICON "Workbench.ico"
 !define MUI_WELCOMEPAGE_TITLE "安装 HAPI Workbench"
-!define MUI_WELCOMEPAGE_TEXT "在独立窗口里管理 HAPI 会话。安装程序将为当前用户创建桌面和开始菜单快捷方式。$\r$\n$\r$\n本客户端使用电脑上已有的 HAPI、Codex 和 Microsoft Edge WebView2 运行时。请先关闭正在运行的 HAPI Workbench 窗口。"
+!define MUI_WELCOMEPAGE_TEXT "本机工作台使用独立的 HAPI 和 Codex 数据目录。旧会话保留在原应用中。安装程序会创建桌面和开始菜单快捷方式。$\r$\n$\r$\n需要本机已有的 HAPI、Codex CLI 和 WebView2。首次使用请为独立目录配置登录。更新前请先关闭工作台窗口。"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\HapiWorkbench.exe"
@@ -49,7 +49,7 @@ Section
     CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\HapiWorkbench.exe"
     WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "${APP}"
     WriteRegStr HKCU "${UNINSTALL}" "DisplayIcon" "$INSTDIR\HapiWorkbench.exe"
-    WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "1.0.0"
+    WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "1.1.0"
     WriteRegStr HKCU "${UNINSTALL}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
     WriteRegDWORD HKCU "${UNINSTALL}" "NoModify" 1
     WriteRegDWORD HKCU "${UNINSTALL}" "NoRepair" 1

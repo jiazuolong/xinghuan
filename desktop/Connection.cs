@@ -29,6 +29,7 @@ internal sealed class Connection
             }
             if (local && process.ExitCode == 2) throw new FileNotFoundException();
             if (process.ExitCode == 3) throw new InvalidDataException();
+            if (local && process.ExitCode == 4) throw new UnauthorizedAccessException();
             if (process.ExitCode != 0) throw new IOException();
             // A new SSH tunnel may outlive its launcher and keep the pipe open.
             if (await Task.WhenAny(output, Task.Delay(3000)) != output) throw new TimeoutException();
