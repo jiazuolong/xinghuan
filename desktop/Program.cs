@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("星环")]
 [assembly: AssemblyProduct("星环")]
-[assembly: AssemblyVersion("1.8.3.0")]
+[assembly: AssemblyVersion("1.8.4.0")]
 
 internal sealed class Program : WindowsFormsApplicationBase
 {
@@ -44,7 +44,8 @@ internal sealed partial class Workbench : Form
 
     internal static Bitmap Logo(int size)
     {
-        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Workbench.ico"))
+        var resource = Dark ? "WorkbenchDark.ico" : "Workbench.ico";
+        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource))
         using (var icon = new Icon(stream, size, size))
         // .NET Framework treats PNG icon frames as raw pixels unless decoded by Windows.
         using (var decoded = Icon.FromHandle(icon.Handle)) return decoded.ToBitmap();

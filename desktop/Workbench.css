@@ -215,7 +215,6 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
     container-type: inline-size;
 }
 .xh-start { flex: none; width: min(100%, 720px); margin: auto; }
-/* Use the mark without the desktop icon's tile. */
 .xh-start > svg {
     display: block;
     width: 60px;
@@ -223,10 +222,8 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
     margin: 0 auto;
     scale: 1.025;
 }
-.xh-start > svg > rect { display: none; }
 :root:is([data-theme="dark"], [data-theme="oled"]) .xh-start > svg {
     fill: #ffefd4;
-    & .xh-meridians { stroke: #47d9be; }
 }
 .xh-start h1 {
     text-align: center;

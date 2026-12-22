@@ -37,7 +37,8 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 & $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ /win32icon:Workbench.ico `
     /win32manifest:app.manifest "/out:$stage\HapiWorkbench.exe" /reference:Microsoft.VisualBasic.dll `
     /reference:System.Web.Extensions.dll "/reference:$stage\$core" "/reference:$stage\$forms" `
-    /resource:Workbench.ico,Workbench.ico /resource:logo.svg,logo.svg /resource:Workbench.css,Workbench.css `
+    /resource:Workbench.ico,Workbench.ico /resource:WorkbenchDark.ico,WorkbenchDark.ico `
+    /resource:logo.svg,logo.svg /resource:Workbench.css,Workbench.css `
     /resource:TaskClient.js,TaskClient.js /resource:Chat.js,Chat.js /resource:Workbench.js,Workbench.js `
     Program.cs WindowFrame.cs Connection.cs Workspace.cs
 if ($LASTEXITCODE) { throw 'Compilation failed' }

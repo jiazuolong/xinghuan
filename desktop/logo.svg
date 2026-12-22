@@ -1,5 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="256" height="256" fill="#0b3047" aria-hidden="true">
-  <rect width="512" height="512" rx="122" fill="#fbf3e4"/>
   <defs>
     <mask id="xh-ring-gap" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
       <path fill="white" d="M0 0H512V512H0Z"/>
@@ -7,7 +6,7 @@
     </mask>
   </defs>
   <g transform="translate(38.4 38.4) scale(.85)">
-    <g class="xh-meridians" fill="none" stroke="#008a7f" stroke-width="16" mask="url(#xh-ring-gap)">
+    <g class="xh-meridians" fill="none" stroke="#e79216" stroke-width="16" mask="url(#xh-ring-gap)">
       <circle cx="256" cy="266" r="140"/>
       <ellipse cx="256" cy="266" rx="77" ry="140"/>
       <path d="M256 126V406"/>
