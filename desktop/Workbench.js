@@ -2,6 +2,11 @@
 function startWorkbench(css, planet) {
     if (!localStorage.getItem('hapi:newSession:agent')) localStorage.setItem('hapi:newSession:agent', 'codex')
     if (!localStorage.getItem('hapi-sidebar-width')) localStorage.setItem('hapi-sidebar-width', '304')
+    if (!localStorage.getItem('hapi-session-header-metadata')) {
+        localStorage.setItem('hapi-session-header-metadata', JSON.stringify({
+            showLabels: false, machine: false, lastActive: false, model: false, reasoning: false
+        }))
+    }
     // InPrivate would keep reopening these hints over the editor and menus.
     for (const hint of ['rich-composer-mentions', 'session-list-view-menu', 'session-list-search-scope']) {
         localStorage.setItem('hapi.fue.v1.' + hint, '1')
@@ -24,12 +29,18 @@ function startWorkbench(css, planet) {
         bypassPermissions: 'Claude Code 将跳过权限审批。'
     }
 
+    const levels = { none: '关闭', minimal: '最低', low: '低', medium: '中', high: '高',
+        xhigh: '超高', max: '最大', ultra: '极高', persistent: '持续' }
+    const icon = path => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`
+    const chevron = icon('m6 9 6 6 6-6')
+    const plus = icon('M12 5v14M5 12h14')
+    const shield = icon('M12 3 4 6v5c0 5 4 8 8 10 4-2 8-5 8-10V6l-8-3Zm-3 9 2 2 4-4')
+    const bars = icon('M5 18v-3m5 3v-7m5 7V7m5 11V4')
+
     function makeHome() {
         const home = document.createElement('main')
         home.className = 'xh-home'
-        const icon = path => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`
-        const chevron = icon('m6 9 6 6 6-6')
         // Static markup only. Project, model and session names are set with Option.
         home.innerHTML = `
             <div class="xh-start">
@@ -42,17 +53,17 @@ function startWorkbench(css, planet) {
                     <div class="xh-tools">
                         <input type="file" hidden multiple>
                         <button class="xh-attach" type="button" aria-label="添加附件" title="添加附件">
-                            ${icon('M12 5v14M5 12h14')}
+                            ${plus}
                         </button>
                         <label title="权限">
-                            ${icon('M12 3 4 6v5c0 5 4 8 8 10 4-2 8-5 8-10V6l-8-3Zm-3 9 2 2 4-4')}
+                            ${shield}
                             <select name="permission" aria-label="权限"></select>${chevron}
                         </label>
                         <label class="xh-model" title="模型">
                             <select name="model" aria-label="模型"></select>${chevron}
                         </label>
                         <label title="推理强度">
-                            ${icon('M5 18v-3m5 3v-7m5 7V7m5 11V4')}
+                            ${bars}
                             <select name="effort" aria-label="推理强度"></select>${chevron}
                         </label>
                         <button class="xh-send" type="submit" aria-label="发送" title="发送（Enter）" disabled>
@@ -93,8 +104,6 @@ function startWorkbench(css, planet) {
         const status = home.querySelector('[role=status]')
         const retry = home.querySelector('.xh-reload')
         const files = []
-        const levels = { none: '关闭', minimal: '最低', low: '低', medium: '中', high: '高',
-            xhigh: '超高', max: '最大', ultra: '极高', persistent: '持续' }
         let projects = [], catalog = [], current, ready = false, loading = 0
         let agent = 'codex', lastProject
         const preferences = new Map()
@@ -384,6 +393,7 @@ function startWorkbench(css, planet) {
         style.textContent = css
         document.head.append(style)
         setupSidebar()
+        setupChat({ modeNames, levels, plus, shield, bars, chevron })
         const { home, init } = makeHome()
         // Wait only for the index outlet, never observe streaming messages.
         const pending = new MutationObserver(mount)

@@ -38,7 +38,7 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
     /win32manifest:app.manifest "/out:$stage\HapiWorkbench.exe" /reference:Microsoft.VisualBasic.dll `
     /reference:System.Web.Extensions.dll "/reference:$stage\$core" "/reference:$stage\$forms" `
     /resource:Workbench.ico,Workbench.ico /resource:Workbench.css,Workbench.css `
-    /resource:TaskClient.js,TaskClient.js /resource:Workbench.js,Workbench.js /resource:Planet.svg,Planet.svg `
+    /resource:TaskClient.js,TaskClient.js /resource:Chat.js,Chat.js /resource:Workbench.js,Workbench.js /resource:Planet.svg,Planet.svg `
     Program.cs WindowFrame.cs Connection.cs Workspace.cs
 if ($LASTEXITCODE) { throw 'Compilation failed' }
 & "$env:NSISDIR\makensis.exe" /V2 /INPUTCHARSET UTF8 Setup.nsi
