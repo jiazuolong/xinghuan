@@ -1,36 +1,70 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="256" height="256">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="256" height="256">
   <defs>
-    <linearGradient id="space" x2=".65" y2="1">
-      <stop stop-color="#202c50"/>
-      <stop offset="1" stop-color="#06091b"/>
-    </linearGradient>
-    <radialGradient id="planet" cx=".08" cy=".28" r=".96">
-      <stop stop-color="#fff7cb"/>
-      <stop offset=".38" stop-color="#ffda8c"/>
-      <stop offset=".61" stop-color="#d79b58"/>
-      <stop offset=".85" stop-color="#59435a"/>
-      <stop offset="1" stop-color="#272644"/>
+    <clipPath id="tile"><rect width="100" height="100" rx="24"/></clipPath>
+    <clipPath id="globe"><circle cx="50" cy="48" r="32"/></clipPath>
+    <radialGradient id="sky" cx=".12" cy=".26" r=".88">
+      <stop stop-color="#385675"/>
+      <stop offset=".39" stop-color="#102440"/>
+      <stop offset="1" stop-color="#040918"/>
     </radialGradient>
-    <linearGradient id="ice">
-      <stop stop-color="#deb781"/>
-      <stop offset=".43" stop-color="#fffbe3"/>
-      <stop offset=".78" stop-color="#ffdf9d"/>
-      <stop offset="1" stop-color="#bc9064"/>
+    <radialGradient id="saturn" cx="-.02" cy=".27" r="1.02">
+      <stop stop-color="#fff"/>
+      <stop offset=".26" stop-color="#ffefc8"/>
+      <stop offset=".42" stop-color="#e5ac6d"/>
+      <stop offset=".56" stop-color="#736267"/>
+      <stop offset=".72" stop-color="#192943"/>
+      <stop offset=".94" stop-color="#051026"/>
+      <stop offset="1" stop-color="#36669a"/>
+    </radialGradient>
+    <radialGradient id="rim">
+      <stop offset=".94" stop-color="#89c5ff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#89c5ff" stop-opacity=".46"/>
+    </radialGradient>
+    <linearGradient id="bands">
+      <stop stop-color="#fff5da" stop-opacity=".45"/>
+      <stop offset=".8" stop-color="#fff5da" stop-opacity="0"/>
     </linearGradient>
-    <clipPath id="globe"><circle cx="24" cy="24" r="12.7"/></clipPath>
+    <linearGradient id="shadow" x2="0" y2="1">
+      <stop stop-color="#445c80"/>
+      <stop offset=".4" stop-color="#16243e"/>
+      <stop offset="1" stop-color="#0b111a" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="ice" x1="0" y1="0" x2="1" y2=".1">
+      <stop stop-color="#c29771"/>
+      <stop offset=".21" stop-color="#ffe7b8"/>
+      <stop offset=".56" stop-color="#fffcf1"/>
+      <stop offset=".83" stop-color="#bbdfff"/>
+      <stop offset="1" stop-color="#6395da"/>
+    </linearGradient>
+    <radialGradient id="sun">
+      <stop stop-color="#fff"/>
+      <stop offset=".14" stop-color="#fffaec"/>
+      <stop offset=".35" stop-color="#ffd691" stop-opacity=".6"/>
+      <stop offset="1" stop-color="#ffb066" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <rect x="1" y="1" width="46" height="46" rx="12" fill="url(#space)"/>
-  <g transform="rotate(-27 24 24)">
-    <path fill="url(#ice)" fill-rule="evenodd" d="
-      M2 24a22 7.6 0 1 1 44 0a22 7.6 0 1 1-44 0
-      M3.6 24a20.4 6.6 0 1 1 40.8 0a20.4 6.6 0 1 1-40.8 0
-      M4.6 24a19.4 6 0 1 1 38.8 0a19.4 6 0 1 1-38.8 0
-      M8.4 24a15.6 3.3 0 1 1 31.2 0a15.6 3.3 0 1 1-31.2 0"/>
-    <g clip-path="url(#globe)">
-      <circle cx="24" cy="24" r="12.7" fill="url(#planet)"/>
-      <path fill="#fff1ba" opacity=".16" d="M10 17Q21 22 38 17V18Q24 23 10 18ZM10 19Q23 24 38 19V22Q24 26 10 22Z"/>
-      <path fill="#100f28" opacity=".86" d="M10 23Q24 27 38 23V31H10Z"/>
+  <g clip-path="url(#tile)">
+    <rect width="100" height="100" fill="url(#sky)"/>
+    <g fill="#e0efff">
+      <circle cx="69" cy="13" r="1.2"/>
+      <circle cx="11" cy="26" r=".82"/>
+      <circle cx="17" cy="17" r=".52"/>
+      <circle cx="88" cy="72" r="1.6"/>
+      <circle cx="74" cy="83" r=".6"/>
+      <circle cx="35" cy="89" r=".85"/>
     </g>
-    <path fill="url(#ice)" d="M2 24a22 7.6 0 0 0 44 0h-1.6a20.4 6.6 0 0 1-40.8 0ZM4.6 24a19.4 6 0 0 0 38.8 0h-3.8a15.6 3.3 0 0 1-31.2 0Z"/>
+    <g transform="rotate(-23 50 48)">
+      <path fill="url(#ice)" d="M-10 48a60 17 0 1 1 120 0v2H92v-2a42 8 0 1 0-84 0v2H-10Z"/>
+      <path fill="url(#shadow)" d="M-10 48a60 17 0 0 1 120 0H92a42 8 0 0 0-84 0Z"/>
+      <path d="M-6 48a56 15 0 0 1 112 0" fill="none" stroke="url(#ice)" stroke-width="1.25"/>
+      <circle cx="50" cy="48" r="32" fill="url(#saturn)"/>
+      <g clip-path="url(#globe)">
+        <path fill="url(#bands)" d="M17 26Q50 39 83 26V28Q50 42 17 28ZM17 33Q50 46 83 33V37Q50 50 17 37ZM17 40Q50 53 83 40V42Q50 54 17 42Z"/>
+        <circle cx="50" cy="48" r="32" fill="url(#rim)"/>
+        <path fill="#070e22" opacity=".72" d="M-10 48a60 21 0 0 0 120 0H92a42 7 0 0 1-84 0Z"/>
+      </g>
+      <circle cx="24" cy="29" r="13" fill="url(#sun)"/>
+      <path fill="url(#ice)" d="M-10 48a60 17 0 0 0 120 0h-4a56 15 0 0 1-112 0ZM-3 48a53 13.5 0 0 0 106 0H92a42 8 0 0 1-84 0Z"/>
+    </g>
   </g>
 </svg>

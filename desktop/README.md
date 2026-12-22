@@ -14,7 +14,9 @@ powershell.exe -NoProfile -File .\desktop\build.ps1
 
 标题栏和连接页在启动时读取 Windows 应用模式。工作区默认跟随系统，可在左下角 **设置 → 显示** 中调整主题和字号。拖动侧栏边缘可以调整宽度。窗口较窄时，对话默认占满工作区，临时展开的侧栏会浮在对话上方。
 
-`TaskClient.js`、`Chat.js`、`Workbench.js`、`Workbench.css` 和 `Planet.svg` 随客户端编译，只在已验证工作台的顶层页面加载。首页通过同源 HAPI 接口读取工作目录、会话、代理可用性、模型和推理档位。权限选项遵循 HAPI 0.37.3 的代理定义。
+`TaskClient.js`、`Chat.js`、`Workbench.js` 和 `Workbench.css` 随客户端编译，只在已验证工作台的顶层页面加载。首页通过同源 HAPI 接口读取工作目录、会话、代理可用性、模型和推理档位。权限选项遵循 HAPI 0.37.3 的代理定义。
+
+首页的两幅土星全景是 AI 生成的艺术图。构建时，脚本将 `Saturn-Day.webp` 和 `Saturn-Night.webp` 嵌入样式表，深色和 OLED 主题共用夜景。更新 `logo.svg` 后需同步导出多尺寸的 `Workbench.ico`，供标题栏、连接页、应用和安装程序使用。
 
 首页按 Enter 后直接创建或恢复目标会话，上传附件并提交消息。收到发送确认后清空输入并打开对话。若上传或发送失败，当前页面会保留草稿和已创建的会话，原样重试会复用消息标识。桌面样式和请求使用 HAPI 0.37.3 的界面结构与接口，升级 HAPI 时请复测下列流程。
 

@@ -206,15 +206,41 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
 
 /* The empty desktop index occupies the entire detail pane. */
 .xh-home {
+    --xh-gutter: clamp(24px, 5vw, 76px);
     position: absolute;
     inset: 0;
     overflow: auto;
     display: flex;
-    padding: 24px clamp(24px, 5vw, 76px) 8vh;
-    background: radial-gradient(ellipse 55% 49% at 50% 36%, #79acff0c, transparent);
+    flex-direction: column;
+    padding: 0 var(--xh-gutter) 16px;
+    container-type: inline-size;
 }
-.xh-start { width: min(100%, 720px); margin: auto; }
-.xh-planet { width: 164px; display: block; margin: 0 auto 13px; filter: drop-shadow(0 9px 14px #3165f021); }
+/* Give the editor its natural height first. Blend the 3:1 panorama into the sky on wider screens. */
+.xh-saturn {
+    flex: 0 1 min(43vh, 55cqw);
+    min-height: 84px;
+    margin-inline: calc(-1 * var(--xh-gutter));
+    container-type: size;
+    background: linear-gradient(#285487, #90bbe7 48%, transparent);
+}
+.xh-saturn::before {
+    content: "";
+    display: block;
+    height: 100%;
+    width: min(100%, 300cqh);
+    margin: auto;
+    background: url("Saturn-Day.webp") center / cover no-repeat;
+    mask-image: linear-gradient(90deg, transparent, black 8% 92%, transparent),
+                linear-gradient(black 81%, transparent);
+    mask-composite: intersect;
+}
+:root:is([data-theme="dark"], [data-theme="oled"]) .xh-saturn {
+    background-image: linear-gradient(#030813, #010511 66%, transparent);
+}
+:root:is([data-theme="dark"], [data-theme="oled"]) .xh-saturn::before {
+    background-image: url("Saturn-Night.webp");
+}
+.xh-start { flex: none; width: min(100%, 720px); margin: 0 auto; }
 .xh-start h1 {
     text-align: center;
     font-size: clamp(24px, 2.5vw, 32px);
@@ -299,7 +325,7 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
     transition: background .15s, transform .15s;
 }
 .xh-start button:active:not(:disabled) { transform: scale(.97); }
-.xh-start svg:not(.xh-planet) { width: 17px; height: 17px; flex: none; }
+.xh-start svg { width: 17px; height: 17px; flex: none; }
 .xh-start .xh-tools { gap: 4px; }
 .xh-start label {
     position: relative;
@@ -381,7 +407,6 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
     }
     .relative.hidden:has(> .xh-home) { display: flex; }
 }
-.xh-home { container-type: inline-size; }
 @container (max-width: 330px) {
     .xh-start .xh-agents button { padding: 0 5px; font-size: .75rem; }
 }
@@ -400,15 +425,14 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
     div:has(> div[style*="--sidebar-w"] ~ .relative > .xh-home) { flex-direction: column-reverse; }
     .relative.hidden:has(> .xh-home) { display: flex; }
     .xh-home { padding: 12px; }
-    .xh-planet, .xh-start .xh-suggestions { display: none; }
+    .xh-saturn, .xh-start .xh-suggestions { display: none; }
     .xh-start h1 { margin-bottom: 8px; }
 }
 @media (max-height: 580px) {
-    .xh-home { padding-block: 18px; }
-    .xh-planet { width: 114px; margin-bottom: 6px; }
     .xh-start h1 { font-size: 24px; margin-bottom: 10px; }
     .xh-start .xh-agents { margin-bottom: 10px; }
     .xh-start .xh-suggestions { margin-top: 16px; }
+    .xh-suggestions button { width: auto; padding-inline: 8px; }
 }
 @media (prefers-reduced-motion: no-preference) {
     .xh-start { animation: xh-enter .32s ease-out; }

@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("星环")]
 [assembly: AssemblyProduct("星环")]
-[assembly: AssemblyVersion("1.8.0.0")]
+[assembly: AssemblyVersion("1.8.1.0")]
 
 internal sealed class Program : WindowsFormsApplicationBase
 {
@@ -113,6 +113,7 @@ internal sealed partial class Workbench : Form
         float scale = header.Height / (float)BarHeight;
         // Paint the non-interactive brand directly so it is part of the drag area.
         if (e.ClipRectangle.Left < local.Left) {
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.DrawImage(brandIcon, 49 * scale, 10 * scale, 24 * scale, 24 * scale);
             TextRenderer.DrawText(g, "星环", brandFont,
                 new Rectangle((int)(78 * scale), 0, (int)(42 * scale), header.Height - 1), ForeColor,
