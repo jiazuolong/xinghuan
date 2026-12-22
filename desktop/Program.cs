@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("星环")]
 [assembly: AssemblyProduct("星环")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
 
 internal sealed class Program : WindowsFormsApplicationBase
 {
@@ -164,6 +164,9 @@ internal sealed class Workbench : Form
             symbol = icon;
             UseMnemonic = false;
             FlatStyle = FlatStyle.Flat;
+            // Flat buttons default to Opaque. Paint the parent background into
+            // the reused buffer before drawing the icon and rounded corners.
+            SetStyle(ControlStyles.Opaque, false);
             Cursor = Cursors.Hand;
             BackColor = Color.Transparent;
             Bounds = new Rectangle(left, 13, width, 30);
