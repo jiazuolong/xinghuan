@@ -221,9 +221,13 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
     width: 60px;
     height: 60px;
     margin: 0 auto;
-    color: var(--app-fg);
+    scale: 1.025;
 }
-.xh-start > svg rect { display: none; }
+.xh-start > svg > rect { display: none; }
+:root:is([data-theme="dark"], [data-theme="oled"]) .xh-start > svg {
+    fill: #ffefd4;
+    & .xh-meridians { stroke: #47d9be; }
+}
 .xh-start h1 {
     text-align: center;
     font-size: clamp(24px, 2.2vw, 28px);
