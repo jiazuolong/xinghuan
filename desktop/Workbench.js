@@ -7,6 +7,22 @@ function startWorkbench(css, planet) {
         localStorage.setItem('hapi.fue.v1.' + hint, '1')
     }
     const client = createTaskClient()
+    // HAPI 0.37.3 defines permission modes per agent, independently of its models.
+    const agents = {
+        codex: { label: 'Codex', modes: ['default', 'read-only', 'autoReview', 'yolo'] },
+        agy: { label: 'Antigravity', modes: ['request-review', 'acceptEdits', 'plan', 'always-proceed'] },
+        claude: { label: 'Claude Code', modes: ['default', 'acceptEdits', 'auto', 'plan', 'bypassPermissions'] }
+    }
+    const modeNames = {
+        default: '默认权限', 'read-only': '只读', autoReview: '自动审查', yolo: '完全访问',
+        'request-review': '请求审批', acceptEdits: '接受编辑', plan: '计划模式',
+        'always-proceed': '始终允许', auto: '自动模式', bypassPermissions: '跳过审批'
+    }
+    const warnings = {
+        yolo: '完全访问会跳过审批和沙箱限制。',
+        'always-proceed': 'Antigravity 的操作请求会被自动批准。',
+        bypassPermissions: 'Claude Code 将跳过权限审批。'
+    }
 
     function makeHome() {
         const home = document.createElement('main')
@@ -19,6 +35,7 @@ function startWorkbench(css, planet) {
             <div class="xh-start">
                 ${planet}
                 <h1>今天想做什么？</h1>
+                <div class="xh-agents" role="group" aria-label="选择代理"></div>
                 <form aria-label="开始任务">
                     <textarea rows="2" aria-label="任务描述" placeholder="描述你想完成的任务…" spellcheck="false"></textarea>
                     <div class="xh-files"></div>
@@ -29,12 +46,7 @@ function startWorkbench(css, planet) {
                         </button>
                         <label title="权限">
                             ${icon('M12 3 4 6v5c0 5 4 8 8 10 4-2 8-5 8-10V6l-8-3Zm-3 9 2 2 4-4')}
-                            <select name="permission" aria-label="权限">
-                                <option value="default">默认权限</option>
-                                <option value="read-only">只读</option>
-                                <option value="autoReview">自动审查</option>
-                                <option value="yolo">完全访问</option>
-                            </select>${chevron}
+                            <select name="permission" aria-label="权限"></select>${chevron}
                         </label>
                         <label class="xh-model" title="模型">
                             <select name="model" aria-label="模型"></select>${chevron}
@@ -47,7 +59,7 @@ function startWorkbench(css, planet) {
                             ${icon('M12 20V4m-7 7 7-7 7 7')}
                         </button>
                     </div>
-                    <p class="xh-warning">完全访问会跳过审批和沙箱限制。</p>
+                    <p class="xh-warning" aria-live="polite"></p>
                 </form>
                 <div class="xh-targets">
                     <label>
@@ -73,6 +85,8 @@ function startWorkbench(css, planet) {
         const input = form.querySelector('textarea')
         const upload = form.querySelector('input')
         const { model, effort, permission } = form.elements
+        const switches = home.querySelector('.xh-agents')
+        const warning = home.querySelector('.xh-warning')
         const [project, session] = home.querySelectorAll('.xh-targets select')
         const submit = form.querySelector('.xh-send')
         const alert = home.querySelector('[role=alert]')
@@ -82,7 +96,8 @@ function startWorkbench(css, planet) {
         const levels = { none: '关闭', minimal: '最低', low: '低', medium: '中', high: '高',
             xhigh: '超高', max: '最大', ultra: '极高', persistent: '持续' }
         let projects = [], catalog = [], current, ready = false, loading = 0
-        let lastProject, lastSettings
+        let agent = 'codex', lastProject
+        const preferences = new Map()
         const uploads = new WeakMap()
         let localId = crypto.randomUUID()
         const prompts = [
@@ -102,10 +117,22 @@ function startWorkbench(css, planet) {
         function updateEfforts(preferred) {
             const selected = catalog.find(item => model.value ? item.id === model.value : item.isDefault)
             const options = selected?.supportedReasoningEfforts ?? []
-            effort.replaceChildren(new Option('默认强度', ''), ...options.map(value => new Option(levels[value] || value, value)))
+            const label = agent === 'agy' && !model.value ? '先选模型' : '默认强度'
+            effort.replaceChildren(new Option(label, ''), ...options.map(value => new Option(levels[value] || value, value)))
             const value = preferred === '' || options.includes(preferred) ? preferred : selected?.defaultReasoningEffort
             if (options.includes(value)) effort.value = value
             effort.disabled = !options.length
+        }
+        function updateWarning() {
+            warning.textContent = warnings[permission.value] || ''
+        }
+        function selectAgent(value) {
+            agent = value
+            for (const button of switches.children)
+                button.setAttribute('aria-pressed', String(button.dataset.agent === agent))
+            const modes = agents[agent]?.modes ?? []
+            permission.replaceChildren(...modes.map(mode => new Option(modeNames[mode], mode)))
+            updateWarning()
         }
         function showError(error) {
             status.textContent = ''
@@ -126,15 +153,20 @@ function startWorkbench(css, planet) {
             if (initial) project.value = String(projects.indexOf(initial))
         }
         function fillModels(target) {
-            model.replaceChildren(new Option('默认模型', ''), ...catalog.map(item => new Option(item.displayName, item.id)))
-            const previous = lastProject?.machineId === target.machineId && catalog.find(item => item.id === lastSettings?.model)
-            const selected = current ? current.model : (previous || catalog.find(item => item.isDefault))?.id
+            model.replaceChildren(new Option('默认模型', ''), ...catalog.filter(item => item.id)
+                .map(item => new Option(item.displayName, item.id)))
+            const saved = preferences.get(agent)
+            const previous = saved?.machineId === target.machineId && catalog.some(item => item.id === saved.model) ? saved : null
+            const selected = current ? current.model : (previous?.model ?? catalog.find(item => item.isDefault)?.id)
             if (selected && !catalog.some(item => item.id === selected)) model.add(new Option(selected, selected))
             model.value = selected || ''
             model.disabled = false
-            updateEfforts(current ? current.modelReasoningEffort || '' : previous ? lastSettings.modelReasoningEffort : undefined)
-            permission.value = current?.permissionMode || 'default'
+            const key = agent === 'codex' ? 'modelReasoningEffort' : 'effort'
+            updateEfforts(current ? current[key] || '' : previous?.[key])
+            if (current?.permissionMode && agents[agent].modes.includes(current.permissionMode))
+                permission.value = current.permissionMode
             permission.disabled = false
+            updateWarning()
         }
         async function load(change) {
             const sequence = ++loading
@@ -145,42 +177,51 @@ function startWorkbench(css, planet) {
             model.replaceChildren(new Option('选择模型', ''))
             effort.replaceChildren(new Option('推理强度', ''))
             model.disabled = effort.disabled = permission.disabled = true
-            permission.value = 'default'
+            current = null
+            catalog = []
+            selectAgent(agent)
             status.textContent = ''
             try {
                 if (change === 'projects') {
                     project.disabled = session.disabled = true
                     project.replaceChildren(new Option('读取工作目录…', ''))
-                    projects = await client.projects()
+                    const result = await client.projects()
+                    if (sequence !== loading) return
+                    projects = result
                     if (!projects.length) throw new Error('没有可用项目。请先连接工作台或从左侧新建会话。')
                     fillProjects()
                 }
                 const target = projects[project.value]
-                if (change !== 'session') {
+                if (change === 'projects' || change === 'project') {
                     session.replaceChildren(new Option('新建会话', ''))
-                    session.disabled = true
+                    session.disabled = !target
                     project.parentElement.title = target?.directory || '工作目录'
-                    if (!target) return
-                    for (const item of target.sessions) {
+                    for (const item of target?.sessions ?? []) {
                         const meta = item.metadata
                         session.add(new Option(meta.name || meta.summary?.text || item.id, item.id))
                     }
-                    session.disabled = false
+                }
+                if (!target) {
+                    status.textContent = '请先选择工作目录。'
+                    return
                 }
                 const details = session.value ? await client.details(session.value) : null
                 if (sequence !== loading) return
                 current = details
-                if (current && current.metadata?.flavor !== 'codex') {
+                if (current) selectAgent(current.metadata?.flavor)
+                else if (!agents[agent]) selectAgent('codex')
+                if (!agents[agent]) {
                     model.replaceChildren(new Option('沿用会话设置', ''))
+                    permission.replaceChildren(new Option('原权限', ''))
+                    status.textContent = '当前会话沿用原代理。切换代理将新建会话。'
                 } else {
-                    if (!target.models) {
-                        const models = await client.models(target.machineId)
-                        if (sequence !== loading) return
-                        if (!models?.length) throw new Error('工作台未返回可用模型，请检查 Codex 登录。')
-                        target.models = models
-                    }
-                    catalog = target.models
+                    status.textContent = '正在读取 ' + agents[agent].label + ' 模型…'
+                    const models = await client.models(target.machineId, agent, agents[agent].label)
+                    if (sequence !== loading) return
+                    catalog = models
                     fillModels(target)
+                    status.textContent = current ? '切换代理将新建会话。' :
+                        agent === 'claude' ? 'Claude Code 使用独立登录。首次使用请在运行机器上执行 claude auth login。' : ''
                 }
                 ready = true
                 update()
@@ -193,6 +234,23 @@ function startWorkbench(css, planet) {
         }
         project.onchange = () => load('project')
         session.onchange = () => load('session')
+        for (const [id, item] of Object.entries(agents)) {
+            const button = document.createElement('button')
+            button.type = 'button'
+            button.dataset.agent = id
+            button.textContent = item.label
+            button.onclick = () => {
+                if (agent === id && ready) return
+                session.value = ''
+                if (project.disabled) selectAgent(id)
+                else {
+                    agent = id
+                    load('agent')
+                }
+            }
+            switches.append(button)
+        }
+        permission.onchange = updateWarning
         model.onchange = () => updateEfforts(effort.value || undefined)
         home.querySelectorAll('.xh-suggestions button').forEach((button, i) => {
             button.onclick = () => {
@@ -232,14 +290,14 @@ function startWorkbench(css, planet) {
             home.inert = true
             update()
             alert.textContent = ''
-            const settings = { model: model.value || undefined, modelReasoningEffort: effort.value || undefined,
-                permissionMode: permission.value }
+            const settings = { model: model.value || undefined, permissionMode: permission.value,
+                [agent === 'codex' ? 'modelReasoningEffort' : 'effort']: effort.value || undefined }
             try {
                 if (!current) {
                     status.textContent = '正在创建会话…'
-                    const id = await client.spawn(projects[project.value], settings)
+                    const id = await client.spawn(projects[project.value], agent, settings)
                     // Retain the created session on upload or delivery failure.
-                    current = { id, active: true, metadata: { flavor: 'codex' }, ...settings }
+                    current = { id, active: true, metadata: { flavor: agent }, ...settings }
                     session.add(new Option('刚创建的会话', id))
                     session.value = id
                 } else {
@@ -247,10 +305,11 @@ function startWorkbench(css, planet) {
                     if (!current.active) {
                         const id = await client.resume(current.id)
                         session.selectedOptions[0].value = id
-                        current.id = id
-                        current = await client.details(id)
+                        const resumed = await client.details(id)
+                        if (resumed.metadata?.flavor !== agent) throw new Error('会话代理已变更，请重新选择。')
+                        current = resumed
                     }
-                    if (current.metadata?.flavor === 'codex') {
+                    if (agents[agent]) {
                         await client.configure(current.id, current, settings)
                         Object.assign(current, settings)
                     }
@@ -267,7 +326,7 @@ function startWorkbench(css, planet) {
                 await client.send(current.id, input.value, attachments, localId)
                 const destination = '/sessions/' + encodeURIComponent(current.id)
                 lastProject = projects[project.value]
-                if (current.metadata?.flavor === 'codex') lastSettings = settings
+                if (agents[agent]) preferences.set(agent, { machineId: lastProject.machineId, ...settings })
                 input.value = ''
                 files.length = 0
                 form.querySelector('.xh-files').replaceChildren()

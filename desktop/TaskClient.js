@@ -65,9 +65,26 @@ function createTaskClient() {
         return projects
     }
 
-    async function models(machineId) {
-        const result = await request(machine(machineId) + '/codex-models', undefined, '无法读取 Codex 模型。')
-        return result.models
+    async function models(machineId, agent, label) {
+        const base = machine(machineId)
+        const { agents } = await request(base + '/agent-availability', undefined, '无法检查代理安装状态。')
+        if (!agents.find(item => item.agent === agent)?.available)
+            throw new Error('这台机器上找不到 ' + label + '，请检查安装和路径后重试。')
+        const failure = '无法读取 ' + label + ' 模型，请检查该机器的登录和连接后重试。'
+        const result = await request(base + '/' + agent + '-models', undefined, failure)
+        if (agent === 'codex') {
+            if (!result.models?.length) throw new Error(failure)
+            return result.models
+        }
+        // An agy sign-in error can accompany a cached catalog marked successful.
+        if (result.error || !result.availableModels?.length) throw new Error(failure)
+        if (agent === 'agy') return antigravityModels(result.availableModels)
+        return result.availableModels.map(item => ({
+            id: item.value === 'default' ? '' : item.value,
+            displayName: item.displayName || item.value,
+            supportedReasoningEfforts: item.effortLevels,
+            isDefault: item.value === 'default'
+        }))
     }
 
     async function details(id) {
@@ -76,14 +93,14 @@ function createTaskClient() {
         return result.session
     }
 
-    async function spawn(project, settings) {
+    async function spawn(project, agent, settings) {
         const base = machine(project.machineId)
         const directory = project.directory
         const check = await request(base + '/paths/exists', { paths: [directory] }, '无法检查工作目录。')
         if (!check.exists[directory]) throw new Error('工作目录不存在，请重新选择。')
         const result = await request(base + '/spawn', {
-            directory, agent: 'codex', sessionType: 'simple', ...settings
-        }, '无法创建会话，请检查工作目录和 Codex 状态。')
+            directory, agent, sessionType: 'simple', ...settings
+        }, '无法创建会话，请检查工作目录和代理登录状态。')
         if (result.type !== 'success' || !result.sessionId) throw new Error('未能创建会话，请检查工作台连接。')
         return result.sessionId
     }
@@ -96,12 +113,18 @@ function createTaskClient() {
 
     async function configure(id, current, settings) {
         const base = session(id)
-        if (settings.model !== (current.model || undefined))
-            await request(base + '/model', { model: settings.model ?? null }, '模型切换失败。')
-        if (settings.modelReasoningEffort !== (current.modelReasoningEffort || undefined))
+        const codex = current.metadata.flavor === 'codex'
+        if (settings.model !== (current.model || undefined)) {
+            const data = { model: settings.model ?? null }
+            if (!codex) data.effort = settings.effort ?? null
+            await request(base + '/model', data, '模型切换失败。')
+        } else if (!codex && settings.effort !== (current.effort || undefined)) {
+            await request(base + '/effort', { effort: settings.effort ?? null }, '推理强度切换失败。')
+        }
+        if (codex && settings.modelReasoningEffort !== (current.modelReasoningEffort || undefined))
             await request(base + '/model-reasoning-effort',
                 { modelReasoningEffort: settings.modelReasoningEffort ?? null }, '推理强度切换失败。')
-        if (settings.permissionMode !== (current.permissionMode || 'default'))
+        if (settings.permissionMode !== current.permissionMode)
             await request(base + '/permission-mode', { mode: settings.permissionMode }, '权限切换失败。')
     }
 
@@ -132,4 +155,26 @@ function createTaskClient() {
     }
 
     return { projects, models, details, spawn, resume, configure, upload, send }
+}
+
+// HAPI lists one row per agy effort variant, but accepts model and effort separately.
+// Only group real variants. A lone suffixed ID must be passed through unchanged.
+function antigravityModels(rows) {
+    const levels = ['low', 'medium', 'high', 'xhigh', 'max']
+    const groups = new Map()
+    for (const { modelId, name } of rows) {
+        const match = /^(gemini-.+|claude-.+|gpt-oss-.+)-(low|medium|high|xhigh|max)$/.exec(modelId)
+        const key = match ? match[1] : modelId
+        if (!groups.has(key)) groups.set(key, [])
+        groups.get(key).push({ id: modelId, displayName: name || modelId, level: match?.[2] })
+    }
+    return [...groups].flatMap(([id, items]) => {
+        const supported = levels.filter(level => items.some(item => item.level === level))
+        if (supported.length < 2) return items
+        const first = items[0]
+        const displayName = first.displayName === first.id ? id :
+            first.displayName.replace(/\s*\((low|medium|high|xhigh|max)\)$/i, '')
+        return [{ id, displayName, supportedReasoningEfforts: supported,
+            defaultReasoningEffort: supported.includes('medium') ? 'medium' : supported[0] }]
+    })
 }
