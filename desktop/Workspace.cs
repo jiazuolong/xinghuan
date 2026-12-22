@@ -74,7 +74,8 @@ internal sealed class Workspace : Panel
     {
         var json = new JavaScriptSerializer();
         return "(() => { if (self !== top || location.origin !== " + json.Serialize(verifiedOrigin) + ") return;\n" +
-            Resource("Workbench.js") + "\nstartWorkbench(" + json.Serialize(Resource("Workbench.css")) +
+            Resource("TaskClient.js") + "\n" + Resource("Workbench.js") +
+            "\nstartWorkbench(" + json.Serialize(Resource("Workbench.css")) +
             ", " + json.Serialize(Resource("Planet.svg")) + "); })();";
     }
 

@@ -1,5 +1,4 @@
-// Runs only in the verified, top-level HAPI document. HAPI owns authentication,
-// session creation, attachments and sending. The start page only prepares drafts.
+// Runs only in the verified, top-level HAPI document.
 function startWorkbench(css, planet) {
     if (!localStorage.getItem('hapi:newSession:agent')) localStorage.setItem('hapi:newSession:agent', 'codex')
     if (!localStorage.getItem('hapi-sidebar-width')) localStorage.setItem('hapi-sidebar-width', '304')
@@ -7,40 +6,15 @@ function startWorkbench(css, planet) {
     for (const hint of ['rich-composer-mentions', 'session-list-view-menu', 'session-list-search-scope']) {
         localStorage.setItem('hapi.fue.v1.' + hint, '1')
     }
-    let transferId
-
-    // Use HAPI's share-target store. Only the random transfer ID goes in the URL.
-    function saveDraft(text, files) {
-        return new Promise((resolve, reject) => {
-            const request = indexedDB.open('hapi-share-transfers', 1)
-            request.onupgradeneeded = () => request.result.createObjectStore('transfers', { keyPath: 'id' })
-            request.onerror = () => reject(request.error)
-            request.onsuccess = () => {
-                const db = request.result
-                const id = crypto.randomUUID()
-                try {
-                    const tx = db.transaction('transfers', 'readwrite')
-                    tx.oncomplete = () => resolve(id)
-                    tx.onabort = () => reject(tx.error)
-                    tx.objectStore('transfers').add({
-                        id, createdAt: Date.now(), text, title: '', url: '',
-                        files: files.map(blob => ({ name: blob.name, type: blob.type, blob }))
-                    })
-                } catch (error) {
-                    reject(error)
-                } finally {
-                    db.close()
-                }
-            }
-        })
-    }
+    const client = createTaskClient()
 
     function makeHome() {
         const home = document.createElement('main')
         home.className = 'xh-home'
         const icon = path => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`
-        // Static markup only. File names and user text never enter innerHTML.
+        const chevron = icon('m6 9 6 6 6-6')
+        // Static markup only. Project, model and session names are set with Option.
         home.innerHTML = `
             <div class="xh-start">
                 ${planet}
@@ -48,26 +22,46 @@ function startWorkbench(css, planet) {
                 <form aria-label="开始任务">
                     <textarea rows="2" aria-label="任务描述" placeholder="描述你想完成的任务…" spellcheck="false"></textarea>
                     <div class="xh-files"></div>
-                    <p class="xh-upload-note">选定会话后，附件会上传到该工作台。</p>
                     <div class="xh-tools">
                         <input type="file" hidden multiple>
                         <button class="xh-attach" type="button" aria-label="添加附件" title="添加附件">
                             ${icon('M12 5v14M5 12h14')}
                         </button>
-                        <label>
-                            ${icon('M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-6 4v-4a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2Z')}
-                            <select aria-label="会话方式">
-                                <option value="new">新建会话</option>
-                                <option value="pick">选择会话</option>
-                            </select>
-                            ${icon('m6 9 6 6 6-6')}
+                        <label title="权限">
+                            ${icon('M12 3 4 6v5c0 5 4 8 8 10 4-2 8-5 8-10V6l-8-3Zm-3 9 2 2 4-4')}
+                            <select name="permission" aria-label="权限">
+                                <option value="default">默认权限</option>
+                                <option value="read-only">只读</option>
+                                <option value="autoReview">自动审查</option>
+                                <option value="yolo">完全访问</option>
+                            </select>${chevron}
                         </label>
-                        <button class="xh-next" type="submit" title="下一步（Enter）">
-                            下一步 ${icon('M5 12h14m-6-6 6 6-6 6')}
+                        <label class="xh-model" title="模型">
+                            <select name="model" aria-label="模型"></select>${chevron}
+                        </label>
+                        <label title="推理强度">
+                            ${icon('M5 18v-3m5 3v-7m5 7V7m5 11V4')}
+                            <select name="effort" aria-label="推理强度"></select>${chevron}
+                        </label>
+                        <button class="xh-send" type="submit" aria-label="发送" title="发送（Enter）" disabled>
+                            ${icon('M12 20V4m-7 7 7-7 7 7')}
                         </button>
                     </div>
-                    <div role="alert"></div>
+                    <p class="xh-warning">完全访问会跳过审批和沙箱限制。</p>
                 </form>
+                <div class="xh-targets">
+                    <label>
+                        ${icon('M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z')}
+                        <select aria-label="工作目录"></select>${chevron}
+                    </label>
+                    <label>
+                        ${icon('M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-6 4v-4a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2Z')}
+                        <select aria-label="会话"><option value="">新建会话</option></select>${chevron}
+                    </label>
+                    <button type="button" class="xh-reload" hidden>重试</button>
+                </div>
+                <p role="status"></p>
+                <div role="alert"></div>
                 <div class="xh-suggestions">
                     <button>${icon('M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z')}了解项目</button>
                     <button>${icon('M8 7l-5 5 5 5m8-10 5 5-5 5M14 4l-4 16')}审查代码</button>
@@ -78,10 +72,19 @@ function startWorkbench(css, planet) {
         const form = home.querySelector('form')
         const input = form.querySelector('textarea')
         const upload = form.querySelector('input')
-        const mode = form.querySelector('select')
-        const submit = form.querySelector('.xh-next')
-        const alert = form.querySelector('[role=alert]')
+        const { model, effort, permission } = form.elements
+        const [project, session] = home.querySelectorAll('.xh-targets select')
+        const submit = form.querySelector('.xh-send')
+        const alert = home.querySelector('[role=alert]')
+        const status = home.querySelector('[role=status]')
+        const retry = home.querySelector('.xh-reload')
         const files = []
+        const levels = { none: '关闭', minimal: '最低', low: '低', medium: '中', high: '高',
+            xhigh: '超高', max: '最大', ultra: '极高', persistent: '持续' }
+        let projects = [], catalog = [], current, ready = false, loading = 0
+        let lastProject, lastSettings
+        const uploads = new WeakMap()
+        let localId = crypto.randomUUID()
         const prompts = [
             '请带我快速了解这个项目，介绍主要目录、核心功能和本地运行方式。',
             '请审查当前的代码改动，按影响程度列出潜在问题和建议补充的测试。',
@@ -89,15 +92,114 @@ function startWorkbench(css, planet) {
             '请帮我定位下面的问题，先分析可能的原因和验证方法。\n'
         ]
         function update() {
-            submit.disabled = mode.value === 'pick' && !files.length && !input.value.trim()
-            alert.textContent = ''
+            submit.disabled = !ready || home.inert || (!files.length && !input.value.trim())
         }
+        function edit() {
+            localId = crypto.randomUUID()
+            if (ready) alert.textContent = ''
+            update()
+        }
+        function updateEfforts(preferred) {
+            const selected = catalog.find(item => model.value ? item.id === model.value : item.isDefault)
+            const options = selected?.supportedReasoningEfforts ?? []
+            effort.replaceChildren(new Option('默认强度', ''), ...options.map(value => new Option(levels[value] || value, value)))
+            const value = preferred === '' || options.includes(preferred) ? preferred : selected?.defaultReasoningEffort
+            if (options.includes(value)) effort.value = value
+            effort.disabled = !options.length
+        }
+        function showError(error) {
+            status.textContent = ''
+            alert.textContent = error instanceof TypeError ? '连接中断，请检查工作台后重试。' : error.message
+        }
+        function fillProjects() {
+            const roots = projects.filter(item => item.root)
+            const last = projects.find(item => item.machineId === lastProject?.machineId && item.directory === lastProject?.directory)
+            const initial = last ?? (roots.length === 1 ? roots[0] : projects.length === 1 ? projects[0] : null)
+            const multiple = new Set(projects.map(item => item.machineId)).size > 1
+            const names = projects.map(item => item.directory.split(/[\\/]/).filter(Boolean).pop() || item.directory)
+            project.replaceChildren(new Option('选择工作目录', ''), ...projects.map((item, i) => {
+                const leaf = names.indexOf(names[i]) === names.lastIndexOf(names[i]) ? names[i] : item.directory
+                const name = (multiple ? (item.host || item.machineId) + ' · ' : '') + leaf
+                return new Option(name, i)
+            }))
+            project.disabled = false
+            if (initial) project.value = String(projects.indexOf(initial))
+        }
+        function fillModels(target) {
+            model.replaceChildren(new Option('默认模型', ''), ...catalog.map(item => new Option(item.displayName, item.id)))
+            const previous = lastProject?.machineId === target.machineId && catalog.find(item => item.id === lastSettings?.model)
+            const selected = current ? current.model : (previous || catalog.find(item => item.isDefault))?.id
+            if (selected && !catalog.some(item => item.id === selected)) model.add(new Option(selected, selected))
+            model.value = selected || ''
+            model.disabled = false
+            updateEfforts(current ? current.modelReasoningEffort || '' : previous ? lastSettings.modelReasoningEffort : undefined)
+            permission.value = current?.permissionMode || 'default'
+            permission.disabled = false
+        }
+        async function load(change) {
+            const sequence = ++loading
+            ready = false
+            update()
+            retry.hidden = true
+            alert.textContent = ''
+            model.replaceChildren(new Option('选择模型', ''))
+            effort.replaceChildren(new Option('推理强度', ''))
+            model.disabled = effort.disabled = permission.disabled = true
+            permission.value = 'default'
+            status.textContent = ''
+            try {
+                if (change === 'projects') {
+                    project.disabled = session.disabled = true
+                    project.replaceChildren(new Option('读取工作目录…', ''))
+                    projects = await client.projects()
+                    if (!projects.length) throw new Error('没有可用项目。请先连接工作台或从左侧新建会话。')
+                    fillProjects()
+                }
+                const target = projects[project.value]
+                if (change !== 'session') {
+                    session.replaceChildren(new Option('新建会话', ''))
+                    session.disabled = true
+                    project.parentElement.title = target?.directory || '工作目录'
+                    if (!target) return
+                    for (const item of target.sessions) {
+                        const meta = item.metadata
+                        session.add(new Option(meta.name || meta.summary?.text || item.id, item.id))
+                    }
+                    session.disabled = false
+                }
+                const details = session.value ? await client.details(session.value) : null
+                if (sequence !== loading) return
+                current = details
+                if (current && current.metadata?.flavor !== 'codex') {
+                    model.replaceChildren(new Option('沿用会话设置', ''))
+                } else {
+                    if (!target.models) {
+                        const models = await client.models(target.machineId)
+                        if (sequence !== loading) return
+                        if (!models?.length) throw new Error('工作台未返回可用模型，请检查 Codex 登录。')
+                        target.models = models
+                    }
+                    catalog = target.models
+                    fillModels(target)
+                }
+                ready = true
+                update()
+            } catch (error) {
+                if (sequence !== loading) return
+                showError(error)
+                retry.hidden = false
+                retry.onclick = () => load(change)
+            }
+        }
+        project.onchange = () => load('project')
+        session.onchange = () => load('session')
+        model.onchange = () => updateEfforts(effort.value || undefined)
         home.querySelectorAll('.xh-suggestions button').forEach((button, i) => {
             button.onclick = () => {
                 input.focus()
                 const text = input.value.trim() ? '\n' + prompts[i] : prompts[i]
                 input.setRangeText(text, input.value.length, input.value.length, 'end')
-                update()
+                edit()
             }
         })
         form.querySelector('.xh-attach').onclick = () => upload.click()
@@ -111,41 +213,83 @@ function startWorkbench(css, planet) {
                 chip.onclick = () => {
                     files.splice(files.indexOf(file), 1)
                     chip.remove()
-                    update()
+                    edit()
                 }
                 form.querySelector('.xh-files').append(chip)
             }
             upload.value = ''
-            update()
+            edit()
         }
-        input.oninput = mode.onchange = update
+        input.oninput = edit
         input.onkeydown = event => {
             if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
             event.preventDefault()
-            if (!submit.disabled) form.requestSubmit()
+            if (!event.repeat && !submit.disabled) form.requestSubmit()
         }
         form.onsubmit = async event => {
             event.preventDefault()
             if (submit.disabled || home.inert) return
-            const pick = mode.value === 'pick'
-            if (!input.value.trim() && !files.length) {
-                history.pushState(null, '', '/sessions/new')
-                return
-            }
             home.inert = true
+            update()
+            alert.textContent = ''
+            const settings = { model: model.value || undefined, modelReasoningEffort: effort.value || undefined,
+                permissionMode: permission.value }
             try {
-                const id = await saveDraft(input.value, [...files])
-                if (home.isConnected && isHome()) {
-                    transferId = id
-                    history.pushState(null, '', (pick ? '/share?id=' : '/sessions/new?shareTransferId=') + id)
+                if (!current) {
+                    status.textContent = '正在创建会话…'
+                    const id = await client.spawn(projects[project.value], settings)
+                    // Retain the created session on upload or delivery failure.
+                    current = { id, active: true, metadata: { flavor: 'codex' }, ...settings }
+                    session.add(new Option('刚创建的会话', id))
+                    session.value = id
+                } else {
+                    status.textContent = '正在连接会话…'
+                    if (!current.active) {
+                        const id = await client.resume(current.id)
+                        session.selectedOptions[0].value = id
+                        current.id = id
+                        current = await client.details(id)
+                    }
+                    if (current.metadata?.flavor === 'codex') {
+                        await client.configure(current.id, current, settings)
+                        Object.assign(current, settings)
+                    }
                 }
-            } catch {
-                alert.textContent = '无法暂存草稿，请检查附件大小和可用空间。'
+                const attachments = []
+                for (const file of files) {
+                    status.textContent = '正在上传附件 ' + (attachments.length + 1) + ' / ' + files.length
+                    if (uploads.get(file)?.sessionId !== current.id) {
+                        uploads.set(file, { sessionId: current.id, attachment: await client.upload(current.id, file) })
+                    }
+                    attachments.push(uploads.get(file).attachment)
+                }
+                status.textContent = '正在发送…'
+                await client.send(current.id, input.value, attachments, localId)
+                const destination = '/sessions/' + encodeURIComponent(current.id)
+                lastProject = projects[project.value]
+                if (current.metadata?.flavor === 'codex') lastSettings = settings
+                input.value = ''
+                files.length = 0
+                form.querySelector('.xh-files').replaceChildren()
+                status.textContent = ''
+                localId = crypto.randomUUID()
+                ready = false
+                initialized = false
+                if (home.isConnected && isHome()) history.pushState(null, '', destination)
+            } catch (error) {
+                showError(error)
             } finally {
                 home.inert = false
+                update()
             }
         }
-        return home
+        let initialized = false
+        function init() {
+            if (initialized) return
+            initialized = true
+            load('projects')
+        }
+        return { home, init }
     }
 
     const isHome = () => /^\/sessions\/?$/.test(location.pathname)
@@ -181,7 +325,7 @@ function startWorkbench(css, planet) {
         style.textContent = css
         document.head.append(style)
         setupSidebar()
-        let home = makeHome()
+        const { home, init } = makeHome()
         // Wait only for the index outlet, never observe streaming messages.
         const pending = new MutationObserver(mount)
         function mount() {
@@ -189,18 +333,13 @@ function startWorkbench(css, planet) {
             if (!pane) return
             pending.disconnect()
             pane.append(home)
+            init()
         }
         function route() {
             document.documentElement.dataset.xh = location.pathname === '/sessions/new' ? 'new'
                 : location.pathname === '/share' ? 'share' : ''
             pending.disconnect()
             home.remove()
-            // Keep the draft on Back or Cancel. Only retire it once HAPI has
-            // assigned this particular share transfer to a chat.
-            if (transferId && sessionStorage.getItem('hapi.share.pendingTransferId')?.includes(transferId)) {
-                transferId = null
-                home = makeHome()
-            }
             if (!isHome()) return
             pending.observe(document.getElementById('root'), { childList: true, subtree: true })
             mount()

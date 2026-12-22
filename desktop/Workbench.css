@@ -35,7 +35,7 @@ body {
     text-rendering: optimizeLegibility;
 }
 button:not(:disabled), select:not(:disabled) { cursor: pointer; }
-button:focus-visible, .xh-tools label:focus-within {
+button:focus-visible, .xh-home label:focus-within {
     outline: 2px solid var(--xh-blue);
     outline-offset: 2px;
 }
@@ -213,7 +213,7 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
     padding: 24px clamp(24px, 5vw, 76px) 8vh;
     background: radial-gradient(ellipse 55% 49% at 50% 36%, #79acff0c, transparent);
 }
-.xh-start { width: min(100%, 656px); margin: auto; }
+.xh-start { width: min(100%, 720px); margin: auto; }
 .xh-planet { width: 164px; display: block; margin: 0 auto 13px; filter: drop-shadow(0 9px 14px #3165f021); }
 .xh-start h1 {
     text-align: center;
@@ -233,14 +233,14 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
     border-color: color-mix(in srgb, var(--xh-blue) 55%, transparent);
     box-shadow: var(--xh-shadow), 0 0 0 3px var(--xh-selected);
 }
-.xh-start form { padding: 18px 16px 14px; }
+.xh-start form { padding: 18px 13px 12px; }
 .xh-start textarea {
     display: block;
     width: 100%;
     field-sizing: content;
     resize: none;
     outline: none;
-    padding: 0 5px;
+    padding: 0 7px;
     font-size: 1rem;
     line-height: 1.65;
     min-height: 66px;
@@ -248,8 +248,13 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
     caret-color: var(--xh-blue);
 }
 .xh-start textarea::placeholder { color: var(--app-hint); opacity: .9; }
-.xh-start [role="alert"]:not(:empty) { margin: 8px; color: #d94335; font-size: .85rem; }
-.xh-start :is(button, label, .xh-tools, .xh-files, .xh-suggestions) {
+.xh-start :is([role="status"], [role="alert"], .xh-warning) {
+    text-align: center;
+    color: var(--xh-quiet);
+    font-size: .8rem;
+}
+.xh-start [role="alert"]:not(:empty), .xh-warning { color: #d05232; }
+.xh-start :is(button:not([hidden]), label, .xh-tools, .xh-targets, .xh-files, .xh-suggestions) {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -263,28 +268,54 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
     transition: background .15s, transform .15s;
 }
 .xh-start button:active:not(:disabled) { transform: scale(.97); }
-.xh-start button svg, .xh-tools svg { width: 17px; height: 17px; }
-.xh-tools label { position: relative; padding: 0 8px; gap: 6px; }
-.xh-tools label svg:last-child { width: 13px; }
-.xh-tools select { appearance: none; outline: none; padding: 0 22px 0 26px; margin: 0 -22px 0 -26px; height: 100%; }
-.xh-tools option { color: var(--app-fg); background: var(--app-bg); }
-.xh-tools label svg { pointer-events: none; }
-.xh-tools .xh-attach { justify-content: center; width: 35px; padding: 0; background: var(--app-subtle-bg); }
-.xh-tools .xh-attach svg { width: 21px; height: 21px; }
-.xh-tools .xh-next {
-    background: linear-gradient(#1485ff, #0069e5);
-    color: white;
-    font-weight: 500;
-    margin-left: auto;
-    padding: 0 15px 0 17px;
-    box-shadow: 0 2px 5px #1875db26;
+.xh-start svg:not(.xh-planet) { width: 17px; height: 17px; flex: none; }
+.xh-start .xh-tools { gap: 4px; }
+.xh-start label {
+    position: relative;
+    padding: 0;
+    min-width: 0;
+    border-radius: 10px;
+    cursor: pointer;
 }
-.xh-next:disabled { opacity: .5; }
-.xh-next:hover { filter: brightness(.95); }
+.xh-start label svg { position: absolute; left: 8px; pointer-events: none; }
+.xh-start label svg:last-child { width: 13px; right: 8px; left: auto; }
+.xh-start select {
+    appearance: none;
+    field-sizing: content;
+    padding: 0 26px 0 30px;
+    min-width: 0;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    outline: none;
+    height: 100%;
+    background: transparent;
+    color: inherit;
+}
+.xh-start select:disabled { cursor: default; }
+.xh-start label:has(:disabled) { color: var(--app-hint); cursor: default; }
+.xh-start option { color: var(--app-fg); background: var(--app-bg); }
+.xh-model select { padding-left: 8px; }
+.xh-tools .xh-model { margin-left: auto; font-weight: 500; color: var(--app-fg); max-width: 45%; }
+.xh-tools label:not(.xh-model) { flex: none; }
+.xh-tools :is(.xh-attach, .xh-send) { flex: none; justify-content: center; width: 35px; padding: 0; }
+.xh-tools .xh-attach { background: var(--app-subtle-bg); }
+.xh-tools .xh-attach svg { width: 21px; height: 21px; }
+.xh-tools .xh-send {
+    background: var(--app-fg);
+    color: var(--app-bg);
+    margin-left: 4px;
+}
+.xh-tools .xh-send svg { width: 20px; height: 20px; stroke-width: 2.2; }
+.xh-send:disabled { opacity: .26; }
+.xh-send:hover:not(:disabled) { opacity: .85; }
+.xh-start .xh-targets { margin: 6px 4px 0; gap: 5px; flex-wrap: wrap; }
+.xh-targets label { color: var(--app-hint); font-size: .8rem; max-width: 48%; }
+.xh-targets .xh-reload { color: var(--xh-blue); }
+.xh-warning { display: none; }
+.xh-start form:has([value="yolo"]:checked) .xh-warning { display: block; margin-top: 6px; }
+.xh-tools label:has([value="yolo"]:checked) { color: #d05232; }
 .xh-files, .xh-suggestions { flex-wrap: wrap; }
 .xh-files:not(:empty) { margin: 4px 0 12px; max-height: 100px; overflow-y: auto; }
-.xh-files:empty + .xh-upload-note { display: none; }
-.xh-upload-note { color: var(--app-hint); font-size: .78rem; margin: 0 0 12px; }
 .xh-home[inert] form { opacity: .65; }
 .xh-files button { background: var(--app-secondary-bg); height: auto; min-height: 30px; overflow-wrap: anywhere; }
 .xh-start .xh-suggestions { margin-top: 22px; justify-content: center; gap: 10px; }
@@ -293,7 +324,7 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
 .xh-suggestions button:nth-child(2) svg { color: #9162ec; }
 .xh-suggestions button:nth-child(3) svg { color: #149b80; }
 .xh-suggestions button:nth-child(4) svg { color: #ee862e; }
-.xh-tools label:hover, .xh-start button:not(.xh-next):hover { background: var(--xh-selected); }
+.xh-start label:not(:has(:disabled)):hover, .xh-start button:not(.xh-send):hover { background: var(--app-subtle-bg); }
 
 /* Keep the start page available in compact desktop windows. Chat and files
    retain HAPI's single-column back navigation below its 920px split point. */
@@ -322,6 +353,11 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
 }
 .xh-home { container-type: inline-size; }
 @container (max-width: 494px) {
+    .xh-start .xh-tools { flex-wrap: wrap; }
+    .xh-tools .xh-model { order: 1; margin-left: 0; max-width: 55%; }
+    .xh-tools label:last-of-type { order: 2; margin-left: auto; }
+    .xh-tools .xh-send { margin-left: auto; }
+    .xh-tools::after { content: ""; flex-basis: 100%; }
     .xh-suggestions button { justify-content: center; width: 42%; }
     .xh-start h1 { font-size: 24px; }
     .xh-start form { padding-inline: 12px; }
