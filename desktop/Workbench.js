@@ -108,7 +108,6 @@ function startWorkbench(css, logo) {
         let requested, record, prefix = ''
         let agent = 'codex', lastProject
         const preferences = new Map()
-        const uploads = new WeakMap()
         let localId = crypto.randomUUID()
         const prompts = [
             '请带我快速了解这个项目，介绍主要目录、核心功能和本地运行方式。',
@@ -291,13 +290,21 @@ function startWorkbench(css, logo) {
         form.querySelector('.xh-attach').onclick = () => upload.click()
         upload.onchange = () => {
             for (const file of upload.files) {
-                files.push(file)
+                const item = { file, preview: attachmentPreview(file) }
+                files.push(item)
                 const chip = document.createElement('button')
                 chip.type = 'button'
                 chip.textContent = file.name + '  ×'
                 chip.title = '移除 ' + file.name
+                item.preview.then(src => {
+                    if (!src) return
+                    const image = new Image()
+                    image.alt = ''
+                    image.onload = () => chip.prepend(image)
+                    image.src = src
+                })
                 chip.onclick = () => {
-                    files.splice(files.indexOf(file), 1)
+                    files.splice(files.indexOf(item), 1)
                     chip.remove()
                     edit()
                 }
@@ -345,12 +352,14 @@ function startWorkbench(css, logo) {
                     }
                 }
                 const attachments = []
-                for (const file of files) {
+                for (const item of files) {
                     status.textContent = '正在上传附件 ' + (attachments.length + 1) + ' / ' + files.length
-                    if (uploads.get(file)?.sessionId !== current.id) {
-                        uploads.set(file, { sessionId: current.id, attachment: await client.upload(current.id, file) })
+                    if (item.sessionId !== current.id) {
+                        item.attachment = await client.upload(current.id, item.file)
+                        item.attachment.previewUrl = await item.preview
+                        item.sessionId = current.id
                     }
-                    attachments.push(uploads.get(file).attachment)
+                    attachments.push(item.attachment)
                 }
                 status.textContent = '正在发送…'
                 await client.send(current.id, prefix + input.value, attachments, localId)
@@ -422,6 +431,7 @@ function startWorkbench(css, logo) {
         setupSidebar()
         const { home, init, continueRecord } = makeHome()
         setupChat({ modeNames, levels, plus, shield, bars, chevron, client, continueRecord })
+        setupChatImages(client)
         // Wait only for the index outlet, never observe streaming messages.
         const pending = new MutationObserver(mount)
         function mount() {

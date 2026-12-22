@@ -358,6 +358,8 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
 .xh-files:not(:empty) { margin: 4px 0 12px; max-height: 100px; overflow-y: auto; }
 .xh-home[inert] form { opacity: .65; }
 .xh-files button { background: var(--app-secondary-bg); height: auto; min-height: 30px; overflow-wrap: anywhere; }
+.xh-files button:has(img) { padding: 4px 12px 4px 4px; border-radius: 12px; }
+.xh-files img { width: 56px; height: 44px; object-fit: cover; border-radius: 9px; }
 .xh-start .xh-suggestions { margin-top: 22px; justify-content: center; gap: 10px; }
 .xh-suggestions button { border: 1px solid var(--xh-line); padding: 0 14px; background: var(--xh-paper); }
 .xh-start label:not(:has(:disabled)):hover, .xh-start button:not(.xh-send):hover { background: var(--app-subtle-bg); }
@@ -453,6 +455,74 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
     .aui-md code:not(pre code) { border-radius: 5px; padding: .12em .4em; }
     .happy-message-actions { gap: 6px; margin-top: 6px; }
     .happy-message-actions button { border-radius: 6px; }
+}
+
+/* Keep the full image in view, including tall screenshots and narrow chats. */
+.happy-thread-messages {
+    .xh-images:not(:empty) {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+        align-items: start;
+        gap: 10px;
+        margin-block: 10px 4px;
+    }
+    .xh-images button, [data-image-preview-trigger] {
+        max-width: 100%;
+        border-radius: 12px;
+        cursor: zoom-in;
+    }
+    .xh-images button { justify-self: start; }
+    .xh-images button:disabled {
+        width: 100%;
+        height: 8rem;
+        cursor: progress;
+        background: var(--app-subtle-bg);
+    }
+    .xh-images img, [data-image-preview-trigger] img {
+        display: block;
+        max-width: 100%;
+        max-height: min(28rem, 54vh);
+        object-fit: contain;
+        border-radius: inherit;
+        outline: 1px solid var(--xh-line);
+        outline-offset: -1px;
+    }
+    .hapi-share-media-grid {
+        [data-image-preview-trigger] { max-width: min(100%, 30rem); }
+        [data-image-preview-trigger] img { max-height: min(20rem, 40vh); }
+        [data-image-preview-trigger] > .absolute { display: none; }
+        &:not([data-hapi-image-count="1"]) [data-image-preview-trigger] { max-width: calc(50% - 4px); }
+    }
+}
+.xh-viewer {
+    position: fixed;
+    inset: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    max-width: none;
+    max-height: none;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    color: white;
+    &::backdrop { background: rgb(9 11 16 / 93%); }
+    header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 16px;
+        font-size: .9rem;
+    }
+    header span { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    header button { flex: none; width: 36px; height: 36px; line-height: 1; font-size: 26px; border-radius: 50%; }
+    header button:disabled { opacity: .35; }
+    header button:enabled:hover { background: #ffffff20; }
+    > div { display: flex; overflow: auto; height: calc(100% - 52px); }
+    > div button { margin: auto; flex: none; cursor: zoom-in; }
+    img { width: min(100vw - 32px, (100vh - 72px) * var(--xh-ratio)); max-width: none; }
+    .xh-actual { cursor: zoom-out; }
+    .xh-actual img { width: auto; }
 }
 
 /* Use the same field, focus ring and control sizes as the start page. */

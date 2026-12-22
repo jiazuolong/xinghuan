@@ -45,6 +45,16 @@ function fixture(routes = {}) {
     return { client, requests }
 }
 
+test('image reads are scoped to the session and bounded on the runner', async () => {
+    const url = '/sessions/demo/file?path=img%2Fa%20%26%20b.png&maxBytes=10485760'
+    const { client, requests } = fixture({ [url]: { success: true, size: 1, content: 'AA==' } })
+    assert.equal(await client.readImage('demo', 'img/a & b.png'), 'AA==')
+    assert.deepEqual(requests, [[url, undefined]])
+    for (const result of [{ success: true, size: 10485761, content: 'AA==' }, { success: false }, { success: true }]) {
+        await assert.rejects(fixture({ [url]: result }).client.readImage('demo', 'img/a & b.png'))
+    }
+})
+
 test('Antigravity groups variants in effort order and preserves fixed IDs', async () => {
     const { client } = fixture({
         '/machines/m/agent-availability': { agents: [{ agent: 'agy', available: true }] },

@@ -93,6 +93,16 @@ function createTaskClient() {
         return result.session
     }
 
+    async function readImage(id, path) {
+        // Match HAPI's bounded Markdown image reads on the session's own runner.
+        const limit = 10 * 1024 * 1024
+        const url = session(id) + '/file?path=' + encodeURIComponent(path) + '&maxBytes=' + limit
+        const result = await request(url, undefined, '无法读取图片。')
+        if (!result.success || !result.content || result.size > limit || result.content.length > 4 * Math.ceil(limit / 3))
+            throw new Error('图片不可用或超过 10 MB。')
+        return result.content
+    }
+
     async function spawn(project, agent, settings) {
         const base = machine(project.machineId)
         const directory = project.directory
@@ -173,7 +183,7 @@ function createTaskClient() {
             JSON.stringify(turns) + '\n\n请只处理当前请求。\n'
     }
 
-    return { projects, models, details, spawn, resume, configure, upload, send, historyPrompt }
+    return { projects, models, details, readImage, spawn, resume, configure, upload, send, historyPrompt }
 }
 
 function isAnygentRecord(session) {
