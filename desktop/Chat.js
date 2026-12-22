@@ -1,6 +1,6 @@
 // Adapt HAPI 0.37.3's own composer. Its editor, buttons, menus and handlers
 // stay mounted, including while switching models or waiting for approval.
-function setupChat({ modeNames, levels, plus, shield, bars, chevron }) {
+function setupChat({ modeNames, levels, plus, shield, bars, chevron, client, continueRecord }) {
     const toolbar = '[data-testid="composer-toolbar-items"]'
     const effortNames = { ...levels, default: '默认', '默认强度': '默认', 'default effort': '默认' }
     const permissionNames = {
@@ -36,7 +36,16 @@ function setupChat({ modeNames, levels, plus, shield, bars, chevron }) {
         const button = document.createElement('button')
         button.type = 'button'
         button.className = 'xh-reopen'
+        button.dataset.route = location.pathname
         button.textContent = '连接以选择模型'
+        const id = location.pathname.match(/^\/sessions\/([a-zA-Z0-9_-]+)\/?$/)?.[1]
+        if (id && client) client.details(id).then(session => {
+            if (!button.isConnected || !isAnygentRecord(session)) return
+            button.textContent = '带历史新开会话'
+            button.onclick = () => {
+                if (location.pathname.split('/')[2] === id) continueRecord(id)
+            }
+        }).catch(() => {})
         button.onclick = () => {
             const trigger = document.querySelector('.max-w-content:has(> .min-w-0 > .truncate.font-semibold) > button[aria-haspopup="menu"]')
             if (!trigger) return
@@ -150,7 +159,10 @@ function setupChat({ modeNames, levels, plus, shield, bars, chevron }) {
         }
         const reopen = bar.querySelector('.xh-reopen')
         if (connection?.textContent === 'offline') {
-            if (!reopen) addReopen(bar)
+            if (reopen?.dataset.route !== location.pathname) {
+                reopen?.remove()
+                addReopen(bar)
+            }
         } else reopen?.remove()
         const placeholder = form.querySelector('[data-testid="rich-composer-placeholder"]')
         if (placeholder?.textContent.startsWith('输入想让智能体')) placeholder.dataset.xhHint = '继续对话，输入 @ 提及会话…'

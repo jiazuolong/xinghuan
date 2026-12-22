@@ -24,6 +24,18 @@ powershell.exe -NoProfile -File .\desktop\build.ps1
 
 会话页复用 HAPI 的编辑器、设置菜单、附件和发送操作。左下角的盾牌可调整权限和协作模式，右下角显示当前代理支持的模型和推理强度。会话内选择设置后立即提交变更。离线时，**连接以选择模型** 调用会话菜单里的 **重新打开**，由 HAPI 恢复连接并保留草稿。点 **…** 可展开更多工具。
 
+## 导入 Anygent
+
+导入器面向 HAPI 0.37.3、数据库版本 39，使用 Python 3.10 或更新版本的标准库。Windows 需能执行 `python.exe`。原始数据来自当前用户 `~/.whalent-agent/profiles` 中的 `messages`、`sessions` 和登记的原生会话文件。只处理非空记录。Codex 分支依赖的父对话也会复制。
+
+在本机运行 `python -B desktop/anygent.py --list` 可预览目录和项目 ID。用 `--project` 选择 ID，用 `--provider` 选择代理，添加 `--apply` 才会写入。桌面上的 **导入** 使用同一程序。
+
+远程工作台使用已配置的 OpenSSH 主机别名。在本机 `%LOCALAPPDATA%\HapiWorkbench\Profiles` 下，为对应的工作台添加同名的 `.anygent.json`，包含字符串字段 `host`（主机别名）和 `account`（Linux 上独立的星环 Runner 账号）。只填写与该工作台对应的已验证主机，不保存密钥。远程入口适用于 Anygent 在管理员账号下运行、星环在独立非特权账号下运行的部署。程序通过 SSH 在来源机器上执行，读取原件后切换为 Runner 账号再写入。命令行直接在同一 Linux 账号下运行时无需 `--account`。
+
+导入器要求一个已连接的 Runner 和一个工作根目录。它先备份星环数据库，再把独立的原生记录放进星环的 Codex 或 Claude 配置目录，在单个 SQLite 事务内写入历史、时间和搜索索引。已有会话和已被占用的原生文件不会被覆盖。星环中的历史目录与原项目分开，磁盘空间需要容纳源快照、原生文件和数据库备份。
+
+备份在 Hub 数据目录的 `anygent-imports` 下，按批次保存 `before.db`、`created.json` 和 `history.zip`。这些文件含完整私人历史，应按工作台数据保护。回退前先停止目标 Hub 并另存当前数据库及 WAL，核对导入后的新会话和消息，避免用旧备份覆盖新工作。
+
 ## 本机
 
 将 HAPI 的 Windows 可执行文件放在 `%LOCALAPPDATA%\Programs\HAPI\hapi.exe`。本机使用 npm 全局安装的 `@openai/codex` 及其 win32-x64 原生程序。启动器由 Windows PowerShell 5.1 运行，仅在子进程中设置环境变量，不会修改 Windows 全局变量或原有服务。

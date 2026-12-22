@@ -105,6 +105,7 @@ function startWorkbench(css, logo) {
         const retry = home.querySelector('.xh-reload')
         const files = []
         let projects = [], catalog = [], current, ready = false, loading = 0
+        let requested, record, prefix = ''
         let agent = 'codex', lastProject
         const preferences = new Map()
         const uploads = new WeakMap()
@@ -187,6 +188,10 @@ function startWorkbench(css, logo) {
             effort.replaceChildren(new Option('推理强度', ''))
             model.disabled = effort.disabled = permission.disabled = true
             current = null
+            if (change !== 'agent' || !record) {
+                record = null
+                prefix = ''
+            }
             catalog = []
             selectAgent(agent)
             status.textContent = ''
@@ -199,6 +204,11 @@ function startWorkbench(css, logo) {
                     projects = result
                     if (!projects.length) throw new Error('没有可用项目。请先连接工作台或从左侧新建会话。')
                     fillProjects()
+                    if (requested) {
+                        const index = projects.findIndex(p => p.sessions.some(s => s.id === requested))
+                        if (index < 0) throw new Error('找不到要接续的记录。请重新选择会话。')
+                        project.value = String(index)
+                    }
                 }
                 const target = projects[project.value]
                 if (change === 'projects' || change === 'project') {
@@ -209,6 +219,10 @@ function startWorkbench(css, logo) {
                         const meta = item.metadata
                         session.add(new Option(meta.name || meta.summary?.text || item.id, item.id))
                     }
+                    if (requested) {
+                        session.value = requested
+                        requested = null
+                    }
                 }
                 if (!target) {
                     status.textContent = '请先选择工作目录。'
@@ -216,7 +230,10 @@ function startWorkbench(css, logo) {
                 }
                 const details = session.value ? await client.details(session.value) : null
                 if (sequence !== loading) return
-                current = details
+                if (isAnygentRecord(details)) {
+                    record = details
+                    if (change !== 'agent') selectAgent(agents[details.metadata.flavor] ? details.metadata.flavor : 'codex')
+                } else current = details
                 if (current) selectAgent(current.metadata?.flavor)
                 else if (!agents[agent]) selectAgent('codex')
                 if (!agents[agent]) {
@@ -229,7 +246,9 @@ function startWorkbench(css, logo) {
                     if (sequence !== loading) return
                     catalog = models
                     fillModels(target)
-                    status.textContent = current ? '切换代理将新建会话。' :
+                    status.textContent = record ? '将在新会话中向 ' + agents[agent].label +
+                        ' 发送最近 60 条历史消息中的最多 12000 字。选择新建会话可取消。' :
+                        current ? '切换代理将新建会话。' :
                         agent === 'claude' ? 'Claude Code 使用独立登录。首次使用请在运行机器上执行 claude auth login。' : ''
                 }
                 ready = true
@@ -250,7 +269,7 @@ function startWorkbench(css, logo) {
             button.textContent = item.label
             button.onclick = () => {
                 if (agent === id && ready) return
-                session.value = ''
+                if (!record) session.value = ''
                 if (project.disabled) selectAgent(id)
                 else {
                     agent = id
@@ -303,10 +322,12 @@ function startWorkbench(css, logo) {
                 [agent === 'codex' ? 'modelReasoningEffort' : 'effort']: effort.value || undefined }
             try {
                 if (!current) {
+                    if (record) prefix = await client.historyPrompt(record.id)
                     status.textContent = '正在创建会话…'
                     const id = await client.spawn(projects[project.value], agent, settings)
                     // Retain the created session on upload or delivery failure.
                     current = { id, active: true, metadata: { flavor: agent }, ...settings }
+                    record = null
                     session.add(new Option('刚创建的会话', id))
                     session.value = id
                 } else {
@@ -332,7 +353,8 @@ function startWorkbench(css, logo) {
                     attachments.push(uploads.get(file).attachment)
                 }
                 status.textContent = '正在发送…'
-                await client.send(current.id, input.value, attachments, localId)
+                await client.send(current.id, prefix + input.value, attachments, localId)
+                prefix = ''
                 const destination = '/sessions/' + encodeURIComponent(current.id)
                 lastProject = projects[project.value]
                 if (agents[agent]) preferences.set(agent, { machineId: lastProject.machineId, ...settings })
@@ -357,7 +379,12 @@ function startWorkbench(css, logo) {
             initialized = true
             load('projects')
         }
-        return { home, init }
+        function continueRecord(id) {
+            requested = id
+            initialized = false
+            history.pushState(null, '', '/sessions')
+        }
+        return { home, init, continueRecord }
     }
 
     const isHome = () => /^\/sessions\/?$/.test(location.pathname)
@@ -393,8 +420,8 @@ function startWorkbench(css, logo) {
         style.textContent = css
         document.head.append(style)
         setupSidebar()
-        setupChat({ modeNames, levels, plus, shield, bars, chevron })
-        const { home, init } = makeHome()
+        const { home, init, continueRecord } = makeHome()
+        setupChat({ modeNames, levels, plus, shield, bars, chevron, client, continueRecord })
         // Wait only for the index outlet, never observe streaming messages.
         const pending = new MutationObserver(mount)
         function mount() {

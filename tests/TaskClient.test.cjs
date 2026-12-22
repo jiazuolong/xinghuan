@@ -5,6 +5,29 @@ const { runInNewContext } = require('node:vm')
 
 const source = readFileSync(require.resolve('../desktop/TaskClient.js'), 'utf8')
 
+test('history transfer uses only prior visible turns in chronological order', async () => {
+    const messages = [
+        { content: { role: 'user', content: { type: 'text', text: 'before' } } },
+        { content: { role: 'agent', content: { data: { type: 'tool-call', message: 'hidden' } } } },
+        { content: { role: 'agent', content: { data: { type: 'message', message: 'after' } } } }
+    ]
+    const { client, requests } = fixture({ '/sessions/old/messages?limit=60': { messages } })
+    const history = await client.historyPrompt('old')
+    assert.match(history, /before.+after/)
+    assert.doesNotMatch(history, /hidden/)
+    assert.equal(requests.length, 1)
+    assert.equal(requests[0][1], undefined)
+})
+
+test('history excerpt is bounded and empty records cannot send messages', async () => {
+    const messages = [{ content: { role: 'user', content: { type: 'text', text: 'x'.repeat(14000) + 'end' } } }]
+    const { client } = fixture({ '/sessions/old/messages?limit=60': { messages } })
+    const text = await client.historyPrompt('old')
+    assert.ok(text.length < 12200)
+    assert.match(text, /end/)
+    await assert.rejects(fixture({ '/sessions/a/messages?limit=60': { messages: [] } }).client.historyPrompt('a'))
+})
+
 function fixture(routes = {}) {
     const requests = []
     const client = runInNewContext(source + '\ncreateTaskClient()', {
@@ -12,7 +35,8 @@ function fixture(routes = {}) {
         location: { origin: 'https://example.invalid' },
         localStorage: { getItem: () => 'fixture' },
         async fetch(url, options) {
-            const path = new URL(url).pathname.slice('/api'.length)
+            const parsed = new URL(url)
+            const path = parsed.pathname.slice('/api'.length) + parsed.search
             if (path === '/auth') return Response.json({ token: 'fixture' })
             requests.push([path, options.body && JSON.parse(options.body)])
             return Response.json(routes[path] ?? { ok: true })

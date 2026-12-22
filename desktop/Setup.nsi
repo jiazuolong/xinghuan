@@ -9,10 +9,10 @@ OutFile "..\outputs\Xinghuan-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\HapiWorkbench"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-VIProductVersion "1.8.4.0"
+VIProductVersion "1.9.0.0"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "FileDescription" "${APP} 安装程序"
-VIAddVersionKey "FileVersion" "1.8.4"
+VIAddVersionKey "FileVersion" "1.9.0"
 VIAddVersionKey "LegalCopyright" "星环 contributors"
 !define MUI_ICON "Workbench.ico"
 !define MUI_UNICON "Workbench.ico"
@@ -42,6 +42,7 @@ Section
     File "${STAGE}\Microsoft.Web.WebView2.WinForms.dll"
     File "${STAGE}\WebView2Loader.dll"
     File "${STAGE}\Connect-Local.ps1"
+    File "${STAGE}\anygent.py"
     File "${STAGE}\LICENSE.txt"
     File "${STAGE}\NOTICE.txt"
     File "${STAGE}\NSIS-LICENSE.txt"
@@ -52,7 +53,7 @@ Section
     CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\HapiWorkbench.exe"
     WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "${APP}"
     WriteRegStr HKCU "${UNINSTALL}" "DisplayIcon" "$INSTDIR\HapiWorkbench.exe"
-    WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "1.8.4"
+    WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "1.9.0"
     WriteRegStr HKCU "${UNINSTALL}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
     WriteRegDWORD HKCU "${UNINSTALL}" "NoModify" 1
     WriteRegDWORD HKCU "${UNINSTALL}" "NoRepair" 1
@@ -68,6 +69,7 @@ Section "Uninstall"
     Delete "$INSTDIR\Microsoft.Web.WebView2.WinForms.dll"
     Delete "$INSTDIR\WebView2Loader.dll"
     Delete "$INSTDIR\Connect-Local.ps1"
+    Delete "$INSTDIR\anygent.py"
     Delete "$INSTDIR\LICENSE.txt"
     Delete "$INSTDIR\NOTICE.txt"
     Delete "$INSTDIR\NSIS-LICENSE.txt"

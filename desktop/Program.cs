@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("星环")]
 [assembly: AssemblyProduct("星环")]
-[assembly: AssemblyVersion("1.8.4.0")]
+[assembly: AssemblyVersion("1.9.0.0")]
 
 internal sealed class Program : WindowsFormsApplicationBase
 {
@@ -56,7 +56,7 @@ internal sealed partial class Workbench : Form
     readonly Panel header = new TitleBar { Dock = DockStyle.Top, Height = BarHeight, BackColor = Theme(0xfbfbfc, 0x202023) };
     readonly Bitmap brandIcon = Logo(96);
     readonly Font brandFont = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
-    readonly ToolButton sidebar, home, local, remote;
+    readonly ToolButton sidebar, home, local, remote, import;
     readonly ToolTip tips = new ToolTip();
     ToolButton selected;
     Workspace active;
@@ -85,6 +85,16 @@ internal sealed partial class Workbench : Form
             if (files.Length == 1) remote = AddWorkspace(Path.GetFileNameWithoutExtension(files[0]), files[0], false);
         }
         int toolsRight = header.Width - 3 * CaptionWidth - 16;
+        import = new ToolButton("导入", Symbol.Import, toolsRight - 148, 76);
+        import.Enabled = false;
+        import.Click += (s, e) => {
+            using (var dialog = new HistoryImport(selected == local ? null : selected.Text)) {
+                dialog.ShowDialog(this);
+                if (dialog.Changed) active.Connect();
+            }
+        };
+        header.Controls.Add(import);
+        tips.SetToolTip(import, "导入 Anygent 历史记录");
         home = new ToolButton("首页", Symbol.Home, toolsRight - 66, 30);
         home.Enabled = false;
         home.Click += (s, e) => active.ShowSessions();
@@ -134,6 +144,7 @@ internal sealed partial class Workbench : Form
     void UpdateTools()
     {
         home.Enabled = active.Ready;
+        import.Enabled = active.Ready;
         sidebar.Enabled = active.CanToggleSidebar;
     }
 
@@ -177,7 +188,7 @@ internal sealed partial class Workbench : Form
         return path;
     }
 
-    enum Symbol { Sidebar, Desktop, Server, Home, Refresh }
+    enum Symbol { Sidebar, Desktop, Server, Home, Refresh, Import }
 
     sealed class ToolButton : Button
     {
@@ -190,7 +201,7 @@ internal sealed partial class Workbench : Form
             Text = text;
             AccessibleName = text;
             symbol = icon;
-            iconOnly = icon != Symbol.Desktop && icon != Symbol.Server;
+            iconOnly = icon != Symbol.Desktop && icon != Symbol.Server && icon != Symbol.Import;
             UseMnemonic = false;
             FlatStyle = FlatStyle.Flat;
             // Flat buttons default to Opaque. Paint the parent background into
@@ -199,7 +210,8 @@ internal sealed partial class Workbench : Form
             Cursor = Cursors.Hand;
             BackColor = Color.Transparent;
             Bounds = new Rectangle(left, 8, width, 28);
-            if (icon == Symbol.Home || icon == Symbol.Refresh) Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            if (icon == Symbol.Home || icon == Symbol.Refresh || icon == Symbol.Import)
+                Anchor = AnchorStyles.Top | AnchorStyles.Right;
         }
 
         public void SetCurrent(bool value)
@@ -249,6 +261,11 @@ internal sealed partial class Workbench : Form
         void DrawSymbol(Graphics g, Pen pen)
         {
             switch (symbol) {
+            case Symbol.Import:
+                g.DrawLine(pen, 9, 2, 9, 11);
+                g.DrawLines(pen, new Point[] { new Point(5, 7), new Point(9, 11), new Point(13, 7) });
+                g.DrawLines(pen, new Point[] { new Point(2, 11), new Point(2, 15), new Point(16, 15), new Point(16, 11) });
+                break;
             case Symbol.Sidebar:
                 using (var frame = RoundRect(1.5f, 2.5f, 15, 13, 2.5f)) g.DrawPath(pen, frame);
                 g.DrawLine(pen, 6.5f, 3, 6.5f, 15);

@@ -31,7 +31,7 @@ $core = 'Microsoft.Web.WebView2.Core.dll'
 $forms = 'Microsoft.Web.WebView2.WinForms.dll'
 Copy-Item -LiteralPath "$sdk\lib\net462\$core","$sdk\lib\net462\$forms",`
     "$sdk\runtimes\win-x64\native\WebView2Loader.dll","$sdk\LICENSE.txt","$sdk\NOTICE.txt",`
-    'Connect-Local.ps1' -Destination $stage -Force
+    'Connect-Local.ps1','anygent.py' -Destination $stage -Force
 Copy-Item -LiteralPath "$env:NSISDIR\COPYING" -Destination "$stage\NSIS-LICENSE.txt" -Force
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 & $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ /win32icon:Workbench.ico `
@@ -40,7 +40,7 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
     /resource:Workbench.ico,Workbench.ico /resource:WorkbenchDark.ico,WorkbenchDark.ico `
     /resource:logo.svg,logo.svg /resource:Workbench.css,Workbench.css `
     /resource:TaskClient.js,TaskClient.js /resource:Chat.js,Chat.js /resource:Workbench.js,Workbench.js `
-    Program.cs WindowFrame.cs Connection.cs Workspace.cs
+    Program.cs WindowFrame.cs Connection.cs Workspace.cs HistoryImport.cs
 if ($LASTEXITCODE) { throw 'Compilation failed' }
 & "$env:NSISDIR\makensis.exe" /V2 /INPUTCHARSET UTF8 Setup.nsi
 if ($LASTEXITCODE) { throw 'Packaging failed' }
