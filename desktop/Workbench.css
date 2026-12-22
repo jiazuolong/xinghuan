@@ -206,44 +206,27 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
 
 /* The empty desktop index occupies the entire detail pane. */
 .xh-home {
-    --xh-gutter: clamp(24px, 5vw, 76px);
     position: absolute;
     inset: 0;
     overflow: auto;
     display: flex;
     flex-direction: column;
-    padding: 0 var(--xh-gutter) 16px;
+    padding: 24px clamp(24px, 5vw, 76px) 7vh;
     container-type: inline-size;
 }
-/* Give the editor its natural height first. Blend the 3:1 panorama into the sky on wider screens. */
-.xh-saturn {
-    flex: 0 1 min(43vh, 55cqw);
-    min-height: 84px;
-    margin-inline: calc(-1 * var(--xh-gutter));
-    container-type: size;
-    background: linear-gradient(#285487, #90bbe7 48%, transparent);
-}
-.xh-saturn::before {
-    content: "";
+.xh-start { flex: none; width: min(100%, 720px); margin: auto; }
+/* Use the mark without the desktop icon's tile. */
+.xh-start > svg {
     display: block;
-    height: 100%;
-    width: min(100%, 300cqh);
-    margin: auto;
-    background: url("Saturn-Day.webp") center / cover no-repeat;
-    mask-image: linear-gradient(90deg, transparent, black 8% 92%, transparent),
-                linear-gradient(black 81%, transparent);
-    mask-composite: intersect;
+    width: 60px;
+    height: 60px;
+    margin: 0 auto;
+    color: var(--app-fg);
 }
-:root:is([data-theme="dark"], [data-theme="oled"]) .xh-saturn {
-    background-image: linear-gradient(#030813, #010511 66%, transparent);
-}
-:root:is([data-theme="dark"], [data-theme="oled"]) .xh-saturn::before {
-    background-image: url("Saturn-Night.webp");
-}
-.xh-start { flex: none; width: min(100%, 720px); margin: 0 auto; }
+.xh-start > svg rect { display: none; }
 .xh-start h1 {
     text-align: center;
-    font-size: clamp(24px, 2.5vw, 32px);
+    font-size: clamp(24px, 2.2vw, 28px);
     font-weight: 600;
     letter-spacing: -.025em;
     margin: 0 0 18px;
@@ -325,7 +308,7 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
     transition: background .15s, transform .15s;
 }
 .xh-start button:active:not(:disabled) { transform: scale(.97); }
-.xh-start svg { width: 17px; height: 17px; flex: none; }
+.xh-start :is(button, label) svg { width: 17px; height: 17px; flex: none; }
 .xh-start .xh-tools { gap: 4px; }
 .xh-start label {
     position: relative;
@@ -376,10 +359,6 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
 .xh-files button { background: var(--app-secondary-bg); height: auto; min-height: 30px; overflow-wrap: anywhere; }
 .xh-start .xh-suggestions { margin-top: 22px; justify-content: center; gap: 10px; }
 .xh-suggestions button { border: 1px solid var(--xh-line); padding: 0 14px; background: var(--xh-paper); }
-.xh-suggestions button:nth-child(1) svg { color: #3186ef; }
-.xh-suggestions button:nth-child(2) svg { color: #9162ec; }
-.xh-suggestions button:nth-child(3) svg { color: #149b80; }
-.xh-suggestions button:nth-child(4) svg { color: #ee862e; }
 .xh-start label:not(:has(:disabled)):hover, .xh-start button:not(.xh-send):hover { background: var(--app-subtle-bg); }
 
 /* Keep the start page available in compact desktop windows. Chat and files
@@ -425,10 +404,12 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
     div:has(> div[style*="--sidebar-w"] ~ .relative > .xh-home) { flex-direction: column-reverse; }
     .relative.hidden:has(> .xh-home) { display: flex; }
     .xh-home { padding: 12px; }
-    .xh-saturn, .xh-start .xh-suggestions { display: none; }
+    .xh-start > svg, .xh-start .xh-suggestions { display: none; }
     .xh-start h1 { margin-bottom: 8px; }
 }
 @media (max-height: 580px) {
+    .xh-home { padding-block: 12px; }
+    .xh-start > svg { width: 44px; height: 44px; }
     .xh-start h1 { font-size: 24px; margin-bottom: 10px; }
     .xh-start .xh-agents { margin-bottom: 10px; }
     .xh-start .xh-suggestions { margin-top: 16px; }

@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("星环")]
 [assembly: AssemblyProduct("星环")]
-[assembly: AssemblyVersion("1.8.1.0")]
+[assembly: AssemblyVersion("1.8.2.0")]
 
 internal sealed class Program : WindowsFormsApplicationBase
 {

@@ -33,18 +33,11 @@ Copy-Item -LiteralPath "$sdk\lib\net462\$core","$sdk\lib\net462\$forms",`
     "$sdk\runtimes\win-x64\native\WebView2Loader.dll","$sdk\LICENSE.txt","$sdk\NOTICE.txt",`
     'Connect-Local.ps1' -Destination $stage -Force
 Copy-Item -LiteralPath "$env:NSISDIR\COPYING" -Destination "$stage\NSIS-LICENSE.txt" -Force
-# Inline the two panoramas so WebView2 never requests them from the connected Hub.
-$css = Get-Content -LiteralPath 'Workbench.css' -Raw -Encoding UTF8
-foreach ($image in 'Saturn-Day.webp', 'Saturn-Night.webp') {
-    $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PSScriptRoot\$image"))
-    $css = $css.Replace($image, "data:image/webp;base64,$data")
-}
-[IO.File]::WriteAllText("$tools\Workbench.css", $css)
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 & $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ /win32icon:Workbench.ico `
     /win32manifest:app.manifest "/out:$stage\HapiWorkbench.exe" /reference:Microsoft.VisualBasic.dll `
     /reference:System.Web.Extensions.dll "/reference:$stage\$core" "/reference:$stage\$forms" `
-    /resource:Workbench.ico,Workbench.ico "/resource:$tools\Workbench.css,Workbench.css" `
+    /resource:Workbench.ico,Workbench.ico /resource:logo.svg,logo.svg /resource:Workbench.css,Workbench.css `
     /resource:TaskClient.js,TaskClient.js /resource:Chat.js,Chat.js /resource:Workbench.js,Workbench.js `
     Program.cs WindowFrame.cs Connection.cs Workspace.cs
 if ($LASTEXITCODE) { throw 'Compilation failed' }

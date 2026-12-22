@@ -1,5 +1,5 @@
 // Runs only in the verified, top-level HAPI document.
-function startWorkbench(css) {
+function startWorkbench(css, logo) {
     if (!localStorage.getItem('hapi:newSession:agent')) localStorage.setItem('hapi:newSession:agent', 'codex')
     if (!localStorage.getItem('hapi-sidebar-width')) localStorage.setItem('hapi-sidebar-width', '304')
     if (!localStorage.getItem('hapi-session-header-metadata')) {
@@ -43,8 +43,8 @@ function startWorkbench(css) {
         home.className = 'xh-home'
         // Static markup only. Project, model and session names are set with Option.
         home.innerHTML = `
-            <div class="xh-saturn" aria-hidden="true"></div>
             <div class="xh-start">
+                ${logo}
                 <h1>今天想做什么？</h1>
                 <div class="xh-agents" role="group" aria-label="选择代理"></div>
                 <form aria-label="开始任务">
