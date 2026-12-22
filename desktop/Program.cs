@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("星环")]
 [assembly: AssemblyProduct("星环")]
-[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 internal sealed class Program : WindowsFormsApplicationBase
 {
@@ -32,7 +32,7 @@ internal sealed class Program : WindowsFormsApplicationBase
     protected override void OnCreateMainForm() { MainForm = new Workbench(); }
 }
 
-internal sealed class Workbench : Form
+internal sealed partial class Workbench : Form
 {
     internal static readonly bool Dark = Equals(0, Registry.GetValue(
         @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1));
@@ -51,7 +51,10 @@ internal sealed class Workbench : Form
     }
 
     readonly Panel content = new Panel { Dock = DockStyle.Fill };
-    readonly Panel header = new Panel { Dock = DockStyle.Top, Height = 56, BackColor = Theme(0xfbfbfc, 0x202023) };
+    const int BarHeight = 44;
+    readonly Panel header = new TitleBar { Dock = DockStyle.Top, Height = BarHeight, BackColor = Theme(0xfbfbfc, 0x202023) };
+    readonly Bitmap brandIcon = Logo(96);
+    readonly Font brandFont = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
     readonly ToolButton home, local, remote;
     readonly ToolTip tips = new ToolTip();
     ToolButton selected;
@@ -70,24 +73,27 @@ internal sealed class Workbench : Form
         header.Width = ClientSize.Width;
         Controls.Add(header);
         header.Paint += PaintHeader;
-        header.Controls.Add(new PictureBox { Image = Logo(96), SizeMode = PictureBoxSizeMode.Zoom,
-            Bounds = new Rectangle(18, 13, 30, 30) });
-        header.Controls.Add(new Label { Text = "星环",
-            Font = new Font("Microsoft YaHei UI", 12, FontStyle.Bold), Bounds = new Rectangle(54, 0, 50, 55),
-            TextAlign = ContentAlignment.MiddleLeft });
         local = AddWorkspace("本机", Path.Combine(Application.StartupPath, "Connect-Local.ps1"), true);
         var profiles = Path.Combine(Program.Data, "Profiles");
         if (Directory.Exists(profiles)) {
             var files = Directory.GetFiles(profiles, "*.ps1");
             if (files.Length == 1) remote = AddWorkspace(Path.GetFileNameWithoutExtension(files[0]), files[0], false);
         }
-        home = new ToolButton("首页", Symbol.Home, header.Width - 191, 70);
+        int toolsRight = header.Width - 3 * CaptionWidth - 16;
+        home = new ToolButton("首页", Symbol.Home, toolsRight - 66, 30);
         home.Enabled = false;
         home.Click += (s, e) => active.ShowSessions();
-        var reconnect = new ToolButton("重新连接", Symbol.Refresh, header.Width - 117, 104);
+        var reconnect = new ToolButton("重新连接", Symbol.Refresh, toolsRight - 30, 30);
         reconnect.Click += (s, e) => active.Connect();
         header.Controls.AddRange(new Control[] { home, reconnect });
-        Disposed += (s, e) => tips.Dispose();
+        tips.SetToolTip(home, home.Text);
+        tips.SetToolTip(reconnect, reconnect.Text);
+        AddWindowButtons();
+        Disposed += (s, e) => {
+            tips.Dispose();
+            brandIcon.Dispose();
+            brandFont.Dispose();
+        };
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
         ResumeLayout(true);
@@ -100,14 +106,22 @@ internal sealed class Workbench : Form
     void PaintHeader(object sender, PaintEventArgs e)
     {
         var g = e.Graphics;
-        float scale = header.Height / 56f;
+        float scale = header.Height / (float)BarHeight;
+        // Paint the non-interactive brand directly so it is part of the drag area.
+        if (e.ClipRectangle.Left < local.Left) {
+            g.DrawImage(brandIcon, 14 * scale, 10 * scale, 24 * scale, 24 * scale);
+            TextRenderer.DrawText(g, "星环", brandFont,
+                new Rectangle((int)(43 * scale), 0, (int)(42 * scale), header.Height - 1), ForeColor,
+                TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.PreserveGraphicsTranslateTransform);
+        }
         using (var divider = new Pen(Theme(0xe4e4e8, 0x353539))) {
             g.DrawLine(divider, 0, header.Height - 1, header.Width, header.Height - 1);
-            g.DrawLine(divider, 108 * scale, 18 * scale, 108 * scale, 37 * scale);
+            float x = header.Width - (3 * CaptionWidth + 8) * scale;
+            g.DrawLine(divider, x, 13 * scale, x, 31 * scale);
         }
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var track = RoundRect(local.Left - 3 * scale, local.Top - 3 * scale,
-            (remote ?? local).Right - local.Left + 6 * scale, local.Height + 6 * scale, 10 * scale))
+        using (var track = RoundRect(local.Left - 2 * scale, local.Top - 2 * scale,
+            (remote ?? local).Right - local.Left + 4 * scale, local.Height + 4 * scale, 9 * scale))
         using (var fill = new SolidBrush(Theme(0xeeeef1, 0x141416))) g.FillPath(fill, track);
     }
 
@@ -115,8 +129,8 @@ internal sealed class Workbench : Form
     {
         var pane = new Workspace(title, script, isLocal) { Visible = false };
         content.Controls.Add(pane);
-        var button = isLocal ? new ToolButton(title, Symbol.Desktop, 129, 80)
-            : new ToolButton(title, Symbol.Server, local.Right + 2, Math.Max(84, Math.Min(154, title.Length * 13 + 48)));
+        var button = isLocal ? new ToolButton(title, Symbol.Desktop, 95, 76)
+            : new ToolButton(title, Symbol.Server, local.Right + 2, Math.Max(80, Math.Min(154, title.Length * 13 + 48)));
         header.Controls.Add(button);
         if (!isLocal) tips.SetToolTip(button, title);
         pane.Changed += () => { if (active == pane) home.Enabled = pane.Ready; };
@@ -156,12 +170,15 @@ internal sealed class Workbench : Form
     sealed class ToolButton : Button
     {
         readonly Symbol symbol;
+        readonly bool iconOnly;
         bool current;
 
         public ToolButton(string text, Symbol icon, int left, int width)
         {
             Text = text;
+            AccessibleName = text;
             symbol = icon;
+            iconOnly = icon == Symbol.Home || icon == Symbol.Refresh;
             UseMnemonic = false;
             FlatStyle = FlatStyle.Flat;
             // Flat buttons default to Opaque. Paint the parent background into
@@ -169,8 +186,8 @@ internal sealed class Workbench : Form
             SetStyle(ControlStyles.Opaque, false);
             Cursor = Cursors.Hand;
             BackColor = Color.Transparent;
-            Bounds = new Rectangle(left, 13, width, 30);
-            if (icon == Symbol.Home || icon == Symbol.Refresh) Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            Bounds = new Rectangle(left, 8, width, 28);
+            if (iconOnly) Anchor = AnchorStyles.Top | AnchorStyles.Right;
         }
 
         public void SetCurrent(bool value)
@@ -183,7 +200,7 @@ internal sealed class Workbench : Form
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            float scale = Height / 30f;
+            float scale = Height / 28f;
             bool hover = Enabled && ClientRectangle.Contains(PointToClient(MousePosition));
             bool focus = Focused && ShowFocusCues;
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -201,11 +218,14 @@ internal sealed class Workbench : Form
             var color = !Enabled ? Theme(0xaaaab0, 0x73737b) : current ? ForeColor : Theme(0x494951, 0xd0d0d5);
             const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix |
                 TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter;
-            int textWidth = TextRenderer.MeasureText(g, Text, Font, new Size(int.MaxValue, Height), flags).Width;
-            int left = (int)Math.Max(10 * scale, (Width - textWidth - 24 * scale) / 2);
-            int start = left + (int)(24 * scale);
-            TextRenderer.DrawText(g, Text, Font, new Rectangle(start, 0, Width - start - (int)(8 * scale), Height), color, flags);
-            g.TranslateTransform(left, 6 * scale);
+            float left = (Width - 18 * scale) / 2;
+            if (!iconOnly) {
+                int textWidth = TextRenderer.MeasureText(g, Text, Font, new Size(int.MaxValue, Height), flags).Width;
+                left = Math.Max(9 * scale, (Width - textWidth - 23 * scale) / 2);
+                int start = (int)(left + 23 * scale);
+                TextRenderer.DrawText(g, Text, Font, new Rectangle(start, 0, Width - start - (int)(8 * scale), Height), color, flags);
+            }
+            g.TranslateTransform(left, 5 * scale);
             g.ScaleTransform(scale, scale);
             using (var pen = new Pen(current ? Theme(0x0073ea, 0x54a6ff) : color, 1.45f)) {
                 pen.StartCap = pen.EndCap = LineCap.Round;

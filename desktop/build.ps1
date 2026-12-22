@@ -39,7 +39,7 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
     /reference:System.Web.Extensions.dll "/reference:$stage\$core" "/reference:$stage\$forms" `
     /resource:Workbench.ico,Workbench.ico /resource:Workbench.css,Workbench.css `
     /resource:Workbench.js,Workbench.js /resource:Planet.svg,Planet.svg `
-    Program.cs Connection.cs Workspace.cs
+    Program.cs WindowFrame.cs Connection.cs Workspace.cs
 if ($LASTEXITCODE) { throw 'Compilation failed' }
 & "$env:NSISDIR\makensis.exe" /V2 /INPUTCHARSET UTF8 Setup.nsi
 if ($LASTEXITCODE) { throw 'Packaging failed' }
