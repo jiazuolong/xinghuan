@@ -5,18 +5,19 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 internal sealed class Workspace : Panel
 {
     readonly string script;
     readonly bool local;
-    readonly Panel notice = new Panel { Size = new Size(560, 184) };
-    readonly Label heading = new Label { Bounds = new Rectangle(0, 0, 560, 44) };
-    readonly Label detail = new Label { Bounds = new Rectangle(0, 51, 560, 56) };
-    readonly Button retry = new Button { Text = "重新连接", Bounds = new Rectangle(212, 121, 136, 40) };
+    readonly Panel notice = new Panel { Size = new Size(540, 252) };
+    readonly Label heading = new Label { Bounds = new Rectangle(0, 91, 540, 40) };
+    readonly Label detail = new Label { Bounds = new Rectangle(0, 134, 540, 50) };
+    readonly Button retry = new Button { Text = "重新连接", Bounds = new Rectangle(208, 198, 124, 38) };
     readonly ProgressBar progress = new ProgressBar { Style = ProgressBarStyle.Marquee,
-        Bounds = new Rectangle(190, 126, 180, 4) };
+        Bounds = new Rectangle(198, 200, 144, 4) };
     WebView2 view;
     string origin;
     bool busy;
@@ -29,20 +30,44 @@ internal sealed class Workspace : Panel
         script = path;
         local = isLocal;
         Dock = DockStyle.Fill;
-        BackColor = Color.FromArgb(248, 250, 251);
+        BackColor = Workbench.Theme(0xfafafc, 0x19191c);
+        var mark = new PictureBox { Bounds = new Rectangle(234, 0, 72, 72),
+            Image = Workbench.Logo(128), SizeMode = PictureBoxSizeMode.Zoom };
         heading.Font = new Font("Microsoft YaHei UI", 15, FontStyle.Bold);
-        heading.ForeColor = Color.FromArgb(26, 44, 57);
-        detail.ForeColor = Color.FromArgb(75, 93, 109);
+        heading.ForeColor = Workbench.Theme(0x1d1d1f, 0xf5f5f7);
+        detail.ForeColor = Workbench.Theme(0x66666c, 0xb0b0b8);
         heading.TextAlign = detail.TextAlign = ContentAlignment.MiddleCenter;
         retry.FlatStyle = FlatStyle.Flat;
         retry.FlatAppearance.BorderSize = 0;
-        retry.BackColor = Color.FromArgb(0, 113, 101);
+        retry.BackColor = Color.FromArgb(0, 110, 224);
+        retry.Resize += (s, e) => RoundRetry();
+        RoundRetry();
         retry.ForeColor = Color.White;
         retry.Cursor = Cursors.Hand;
         retry.Click += (s, e) => Connect();
-        notice.Controls.AddRange(new Control[] { heading, detail, retry, progress });
+        notice.Controls.AddRange(new Control[] { mark, heading, detail, retry, progress });
         Controls.Add(notice);
         Resize += (s, e) => notice.Location = new Point((Width - notice.Width) / 2, (Height - notice.Height) / 2);
+    }
+
+    void RoundRetry()
+    {
+        using (var path = Workbench.RoundRect(0, 0, retry.Width, retry.Height, retry.Height / 4f))
+            retry.Region = new Region(path);
+    }
+
+    static string Resource(string name)
+    {
+        using (var reader = new StreamReader(typeof(Workspace).Assembly.GetManifestResourceStream(name)))
+            return reader.ReadToEnd();
+    }
+
+    static string DesktopScript(string verifiedOrigin)
+    {
+        var json = new JavaScriptSerializer();
+        return "(() => { if (self !== top || location.origin !== " + json.Serialize(verifiedOrigin) + ") return;\n" +
+            Resource("Workbench.js") + "\nstartWorkbench(" + json.Serialize(Resource("Workbench.css")) +
+            ", " + json.Serialize(Resource("Planet.svg")) + "); })();";
     }
 
     void Status(string title, string message, bool loading)
@@ -67,7 +92,8 @@ internal sealed class Workspace : Panel
 
     public void ShowSessions()
     {
-        if (Ready) view.CoreWebView2.Navigate(origin + "/sessions");
+        if (Ready && view.Source.AbsolutePath.TrimEnd('/') != "/sessions")
+            view.CoreWebView2.ExecuteScriptAsync("history.pushState(null, '', '/sessions')");
     }
 
     public async void Connect()
@@ -136,10 +162,7 @@ internal sealed class Workspace : Panel
                     e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
                     Failed("窗口已停止响应。重新连接可恢复工作台。");
             };
-            // Seed the user's preferred agent only on the verified HAPI origin.
-            await browser.AddScriptToExecuteOnDocumentCreatedAsync(
-                "if (self === top && location.origin === '" + origin + "' && !localStorage.getItem('hapi:newSession:agent')) " +
-                "localStorage.setItem('hapi:newSession:agent','codex');");
+            await browser.AddScriptToExecuteOnDocumentCreatedAsync(DesktopScript(origin));
             if (IsDisposed) return;
             browser.Navigate(origin + "/sessions#token=" + session.token);
             await Task.Delay(20000);

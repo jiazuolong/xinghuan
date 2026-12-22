@@ -1,13 +1,15 @@
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Reflection;
 using System.Windows.Forms;
 using Microsoft.VisualBasic.ApplicationServices;
+using Microsoft.Win32;
 
 [assembly: AssemblyTitle("星环")]
 [assembly: AssemblyProduct("星环")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 internal sealed class Program : WindowsFormsApplicationBase
 {
@@ -32,12 +34,27 @@ internal sealed class Program : WindowsFormsApplicationBase
 
 internal sealed class Workbench : Form
 {
+    internal static readonly bool Dark = Equals(0, Registry.GetValue(
+        @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1));
+
+    internal static Color Theme(int light, int dark)
+    {
+        return Color.FromArgb((255 << 24) | (Dark ? dark : light));
+    }
+
+    internal static Bitmap Logo(int size)
+    {
+        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Workbench.ico"))
+        using (var icon = new Icon(stream, size, size))
+        // .NET Framework treats PNG icon frames as raw pixels unless decoded by Windows.
+        using (var decoded = Icon.FromHandle(icon.Handle)) return decoded.ToBitmap();
+    }
+
     readonly Panel content = new Panel { Dock = DockStyle.Fill };
-    readonly Panel header = new Panel { Dock = DockStyle.Top, Height = 58, BackColor = Color.White };
-    readonly Button home, reconnect;
-    readonly Color ink = Color.FromArgb(33, 53, 66);
-    readonly Color accent = Color.FromArgb(0, 111, 99);
-    Button selected;
+    readonly Panel header = new Panel { Dock = DockStyle.Top, Height = 56, BackColor = Theme(0xfbfbfc, 0x202023) };
+    readonly ToolButton home, local, remote;
+    readonly ToolTip tips = new ToolTip();
+    ToolButton selected;
     Workspace active;
 
     public Workbench()
@@ -47,26 +64,30 @@ internal sealed class Workbench : Form
         MinimumSize = new Size(780, 530);
         ClientSize = new Size(1240, 800);
         Font = new Font("Microsoft YaHei UI", 10);
+        ForeColor = Theme(0x1d1d1f, 0xf5f5f7);
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Controls.Add(content);
+        header.Width = ClientSize.Width;
         Controls.Add(header);
-        header.Paint += (s, e) => e.Graphics.DrawLine(Pens.Gainsboro, 0, header.Height - 1,
-            header.ClientSize.Width, header.Height - 1);
-        header.Controls.Add(new PictureBox { Image = Icon.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom,
-            Bounds = new Rectangle(18, 14, 30, 30) });
-        header.Controls.Add(new Label { Text = "星环", ForeColor = ink,
-            Font = new Font("Microsoft YaHei UI", 13, FontStyle.Bold), Bounds = new Rectangle(56, 0, 60, 56),
+        header.Paint += PaintHeader;
+        header.Controls.Add(new PictureBox { Image = Logo(96), SizeMode = PictureBoxSizeMode.Zoom,
+            Bounds = new Rectangle(18, 13, 30, 30) });
+        header.Controls.Add(new Label { Text = "星环",
+            Font = new Font("Microsoft YaHei UI", 12, FontStyle.Bold), Bounds = new Rectangle(54, 0, 50, 55),
             TextAlign = ContentAlignment.MiddleLeft });
-        home = Tool("会话列表", 92, 206);
-        reconnect = Tool("重新连接", 92, 106);
-        home.Click += (s, e) => active.ShowSessions();
-        reconnect.Click += (s, e) => active.Connect();
-        var local = AddWorkspace("本机", Path.Combine(Application.StartupPath, "Connect-Local.ps1"), true);
+        local = AddWorkspace("本机", Path.Combine(Application.StartupPath, "Connect-Local.ps1"), true);
         var profiles = Path.Combine(Program.Data, "Profiles");
         if (Directory.Exists(profiles)) {
             var files = Directory.GetFiles(profiles, "*.ps1");
-            if (files.Length == 1) AddWorkspace(Path.GetFileNameWithoutExtension(files[0]), files[0], false);
+            if (files.Length == 1) remote = AddWorkspace(Path.GetFileNameWithoutExtension(files[0]), files[0], false);
         }
+        home = new ToolButton("首页", Symbol.Home, header.Width - 191, 70);
+        home.Enabled = false;
+        home.Click += (s, e) => active.ShowSessions();
+        var reconnect = new ToolButton("重新连接", Symbol.Refresh, header.Width - 117, 104);
+        reconnect.Click += (s, e) => active.Connect();
+        header.Controls.AddRange(new Control[] { home, reconnect });
+        Disposed += (s, e) => tips.Dispose();
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
         ResumeLayout(true);
@@ -76,43 +97,144 @@ internal sealed class Workbench : Form
         Shown += (s, e) => local.PerformClick();
     }
 
-    Button Tool(string title, int width, int fromRight)
+    void PaintHeader(object sender, PaintEventArgs e)
     {
-        var button = new Button { Text = title, ForeColor = ink, FlatStyle = FlatStyle.Flat,
-            Bounds = new Rectangle(header.ClientSize.Width - fromRight, 10, width, 37),
-            Anchor = AnchorStyles.Top | AnchorStyles.Right, Cursor = Cursors.Hand };
-        button.FlatAppearance.BorderSize = 0;
-        button.FlatAppearance.MouseOverBackColor = Color.FromArgb(236, 243, 245);
-        header.Controls.Add(button);
-        return button;
+        var g = e.Graphics;
+        float scale = header.Height / 56f;
+        using (var divider = new Pen(Theme(0xe4e4e8, 0x353539))) {
+            g.DrawLine(divider, 0, header.Height - 1, header.Width, header.Height - 1);
+            g.DrawLine(divider, 108 * scale, 18 * scale, 108 * scale, 37 * scale);
+        }
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var track = RoundRect(local.Left - 3 * scale, local.Top - 3 * scale,
+            (remote ?? local).Right - local.Left + 6 * scale, local.Height + 6 * scale, 10 * scale))
+        using (var fill = new SolidBrush(Theme(0xeeeef1, 0x141416))) g.FillPath(fill, track);
     }
 
-    Button AddWorkspace(string title, string script, bool local)
+    ToolButton AddWorkspace(string title, string script, bool isLocal)
     {
-        var pane = new Workspace(title, script, local) { Visible = false };
+        var pane = new Workspace(title, script, isLocal) { Visible = false };
         content.Controls.Add(pane);
-        var button = Tool(title, local ? 86 : 116, 0);
-        button.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-        button.Left = local ? 126 : 216;
+        var button = isLocal ? new ToolButton(title, Symbol.Desktop, 129, 80)
+            : new ToolButton(title, Symbol.Server, local.Right + 2, Math.Max(84, Math.Min(154, title.Length * 13 + 48)));
+        header.Controls.Add(button);
+        if (!isLocal) tips.SetToolTip(button, title);
         pane.Changed += () => { if (active == pane) home.Enabled = pane.Ready; };
         bool opened = false;
         button.Click += (s, e) => {
             if (active == pane) return;
             if (selected != null) {
-                selected.BackColor = Color.White;
-                selected.ForeColor = ink;
+                selected.SetCurrent(false);
                 active.Hide();
             }
             active = pane;
             selected = button;
-            button.BackColor = Color.FromArgb(216, 245, 237);
-            button.ForeColor = accent;
-            Text = "星环  ·  " + (local ? "本机（独立）" : title);
+            button.SetCurrent(true);
+            Text = "星环  ·  " + (isLocal ? "本机（独立）" : title);
             pane.Show();
             pane.BringToFront();
             home.Enabled = pane.Ready;
             if (!opened) { opened = true; pane.Connect(); }
         };
         return button;
+    }
+
+    internal static GraphicsPath RoundRect(float x, float y, float width, float height, float radius)
+    {
+        var path = new GraphicsPath();
+        float d = 2 * radius;
+        path.AddArc(x, y, d, d, 180, 90);
+        path.AddArc(x + width - d, y, d, d, 270, 90);
+        path.AddArc(x + width - d, y + height - d, d, d, 0, 90);
+        path.AddArc(x, y + height - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
+    enum Symbol { Desktop, Server, Home, Refresh }
+
+    sealed class ToolButton : Button
+    {
+        readonly Symbol symbol;
+        bool current;
+
+        public ToolButton(string text, Symbol icon, int left, int width)
+        {
+            Text = text;
+            symbol = icon;
+            UseMnemonic = false;
+            FlatStyle = FlatStyle.Flat;
+            Cursor = Cursors.Hand;
+            BackColor = Color.Transparent;
+            Bounds = new Rectangle(left, 13, width, 30);
+            if (icon == Symbol.Home || icon == Symbol.Refresh) Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        }
+
+        public void SetCurrent(bool value)
+        {
+            current = value;
+            AccessibleDescription = value ? "当前工作台" : null;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            float scale = Height / 30f;
+            bool hover = Enabled && ClientRectangle.Contains(PointToClient(MousePosition));
+            bool focus = Focused && ShowFocusCues;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var rect = RoundRect(0.5f, 0.5f, Width - 1, Height - 1, 7 * scale)) {
+                if (current || hover) {
+                    Color fill = current ? Theme(0xffffff, 0x414145) : Theme(0x000000, 0xffffff);
+                    using (var brush = new SolidBrush(current ? fill : Color.FromArgb(Capture ? 22 : 12, fill)))
+                        g.FillPath(brush, rect);
+                }
+                if (current || focus) {
+                    using (var pen = new Pen(focus ? Theme(0x0073ea, 0x449dff) : Theme(0xdcdce0, 0x4c4c51), focus ? 2 * scale : 1))
+                        g.DrawPath(pen, rect);
+                }
+            }
+            var color = !Enabled ? Theme(0xaaaab0, 0x73737b) : current ? ForeColor : Theme(0x494951, 0xd0d0d5);
+            const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix |
+                TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter;
+            int textWidth = TextRenderer.MeasureText(g, Text, Font, new Size(int.MaxValue, Height), flags).Width;
+            int left = (int)Math.Max(10 * scale, (Width - textWidth - 24 * scale) / 2);
+            int start = left + (int)(24 * scale);
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(start, 0, Width - start - (int)(8 * scale), Height), color, flags);
+            g.TranslateTransform(left, 6 * scale);
+            g.ScaleTransform(scale, scale);
+            using (var pen = new Pen(current ? Theme(0x0073ea, 0x54a6ff) : color, 1.45f)) {
+                pen.StartCap = pen.EndCap = LineCap.Round;
+                pen.LineJoin = LineJoin.Round;
+                DrawSymbol(g, pen);
+            }
+        }
+
+        void DrawSymbol(Graphics g, Pen pen)
+        {
+            switch (symbol) {
+            case Symbol.Desktop:
+                using (var screen = RoundRect(1.5f, 2.5f, 15, 10.5f, 2)) g.DrawPath(pen, screen);
+                g.DrawLine(pen, 9, 13, 9, 16);
+                g.DrawLine(pen, 6, 16, 12, 16);
+                break;
+            case Symbol.Server:
+                for (int y = 2; y <= 10; y += 8) {
+                    using (var server = RoundRect(2, y, 14, 5.5f, 1.5f)) g.DrawPath(pen, server);
+                    g.DrawLine(pen, 5, y + 2.75f, 5.5f, y + 2.75f);
+                }
+                break;
+            case Symbol.Home:
+                g.DrawPolygon(pen, new Point[] { new Point(2, 8), new Point(9, 2), new Point(16, 8),
+                    new Point(16, 16), new Point(11, 16), new Point(11, 10), new Point(7, 10),
+                    new Point(7, 16), new Point(2, 16) });
+                break;
+            case Symbol.Refresh:
+                g.DrawArc(pen, 2.5f, 2.5f, 13, 13, 5, 330);
+                g.DrawLines(pen, new Point[] { new Point(11, 6), new Point(15, 6), new Point(15, 2) });
+                break;
+            }
+        }
     }
 }

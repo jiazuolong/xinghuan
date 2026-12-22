@@ -1,0 +1,48 @@
+<svg class="xh-planet" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 136" aria-hidden="true">
+  <defs>
+    <radialGradient id="xh-globe" cx=".25" cy=".14" r=".92">
+      <stop stop-color="#f9fdff"/>
+      <stop offset=".24" stop-color="#c5eaff"/>
+      <stop offset=".55" stop-color="#7bbaff"/>
+      <stop offset=".76" stop-color="#417cf5"/>
+      <stop offset=".91" stop-color="#5350ce"/>
+      <stop offset="1" stop-color="#9d8dfd"/>
+    </radialGradient>
+    <radialGradient id="xh-rim" cx=".51" cy=".51" r=".5">
+      <stop offset=".8" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".95" stop-color="#e1eaff" stop-opacity=".15"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".8"/>
+    </radialGradient>
+    <linearGradient id="xh-ice" x2=".94" y2=".24">
+      <stop stop-color="#5487fa"/>
+      <stop offset=".18" stop-color="#8fceff"/>
+      <stop offset=".37" stop-color="#f9ffff"/>
+      <stop offset=".58" stop-color="#dbe7ff"/>
+      <stop offset=".82" stop-color="#acacff"/>
+      <stop offset="1" stop-color="#7864eb"/>
+    </linearGradient>
+    <clipPath id="xh-disc"><circle cx="120" cy="68" r="46"/></clipPath>
+    <path id="xh-spark" d="M0-9Q1.3-1.5 8 0Q1.3 1.5 0 9Q-1.3 1.5-8 0Q-1.3-1.5 0-9"/>
+  </defs>
+  <g transform="rotate(-23 120 68)">
+    <ellipse cx="120" cy="68" rx="83" ry="20" fill="none" stroke="url(#xh-ice)" stroke-width="9"/>
+    <ellipse cx="120" cy="68" rx="92" ry="23" fill="none" stroke="#93aeff" stroke-width="1.5" opacity=".8"/>
+    <circle cx="120" cy="68" r="46" fill="url(#xh-globe)"/>
+    <g clip-path="url(#xh-disc)">
+      <path fill="#fff" opacity=".23" d="M76 38Q120 54 164 38V42Q120 58 76 42ZM72 47Q120 64 168 47V49Q120 67 72 49ZM72 52Q120 70 168 52V61Q120 79 72 61Z"/>
+      <path fill="#2840bd" opacity=".3" d="M72 68Q120 86 168 68V70Q120 88 72 70ZM72 77Q120 94 168 77V92Q120 110 72 92Z"/>
+      <circle cx="120" cy="68" r="46" fill="url(#xh-rim)"/>
+    </g>
+    <g fill="none">
+      <path d="M37 68a83 20 0 0 0 166 0" stroke="url(#xh-ice)" stroke-width="9"/>
+      <path d="M37 68a83 17 0 0 0 166 0" stroke="#fff" stroke-width="1.6" opacity=".72"/>
+      <path d="M28 68a92 23 0 0 0 184 0" stroke="#93aeff" stroke-width="1.5" opacity=".8"/>
+    </g>
+  </g>
+  <use href="#xh-spark" x="53" y="37" fill="#81b9ff"/>
+  <use href="#xh-spark" x="190" y="91" fill="#a39aff"/>
+  <use href="#xh-spark" transform="translate(169 18) scale(.65)" fill="#749dfd"/>
+  <circle cx="35" cy="60" r="2.4" fill="#c1d3fe"/>
+  <circle cx="172" cy="107" r="2.7" fill="#7abaff"/>
+  <circle cx="209" cy="78" r="2" fill="#bdd1fe"/>
+</svg>
