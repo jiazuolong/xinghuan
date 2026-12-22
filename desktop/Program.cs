@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("星环")]
 [assembly: AssemblyProduct("星环")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
 
 internal sealed class Program : WindowsFormsApplicationBase
 {
@@ -55,7 +55,7 @@ internal sealed partial class Workbench : Form
     readonly Panel header = new TitleBar { Dock = DockStyle.Top, Height = BarHeight, BackColor = Theme(0xfbfbfc, 0x202023) };
     readonly Bitmap brandIcon = Logo(96);
     readonly Font brandFont = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
-    readonly ToolButton home, local, remote;
+    readonly ToolButton sidebar, home, local, remote;
     readonly ToolTip tips = new ToolTip();
     ToolButton selected;
     Workspace active;
@@ -73,6 +73,10 @@ internal sealed partial class Workbench : Form
         header.Width = ClientSize.Width;
         Controls.Add(header);
         header.Paint += PaintHeader;
+        sidebar = new ToolButton("切换侧栏", Symbol.Sidebar, 8, 30) { Enabled = false };
+        sidebar.Click += (s, e) => active.ToggleSidebar();
+        header.Controls.Add(sidebar);
+        tips.SetToolTip(sidebar, sidebar.Text);
         local = AddWorkspace("本机", Path.Combine(Application.StartupPath, "Connect-Local.ps1"), true);
         var profiles = Path.Combine(Program.Data, "Profiles");
         if (Directory.Exists(profiles)) {
@@ -109,9 +113,9 @@ internal sealed partial class Workbench : Form
         float scale = header.Height / (float)BarHeight;
         // Paint the non-interactive brand directly so it is part of the drag area.
         if (e.ClipRectangle.Left < local.Left) {
-            g.DrawImage(brandIcon, 14 * scale, 10 * scale, 24 * scale, 24 * scale);
+            g.DrawImage(brandIcon, 49 * scale, 10 * scale, 24 * scale, 24 * scale);
             TextRenderer.DrawText(g, "星环", brandFont,
-                new Rectangle((int)(43 * scale), 0, (int)(42 * scale), header.Height - 1), ForeColor,
+                new Rectangle((int)(78 * scale), 0, (int)(42 * scale), header.Height - 1), ForeColor,
                 TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.PreserveGraphicsTranslateTransform);
         }
         using (var divider = new Pen(Theme(0xe4e4e8, 0x353539))) {
@@ -125,15 +129,21 @@ internal sealed partial class Workbench : Form
         using (var fill = new SolidBrush(Theme(0xeeeef1, 0x141416))) g.FillPath(fill, track);
     }
 
+    void UpdateTools()
+    {
+        home.Enabled = active.Ready;
+        sidebar.Enabled = active.CanToggleSidebar;
+    }
+
     ToolButton AddWorkspace(string title, string script, bool isLocal)
     {
         var pane = new Workspace(title, script, isLocal) { Visible = false };
         content.Controls.Add(pane);
-        var button = isLocal ? new ToolButton(title, Symbol.Desktop, 95, 76)
+        var button = isLocal ? new ToolButton(title, Symbol.Desktop, 130, 76)
             : new ToolButton(title, Symbol.Server, local.Right + 2, Math.Max(80, Math.Min(154, title.Length * 13 + 48)));
         header.Controls.Add(button);
         if (!isLocal) tips.SetToolTip(button, title);
-        pane.Changed += () => { if (active == pane) home.Enabled = pane.Ready; };
+        pane.Changed += () => { if (active == pane) UpdateTools(); };
         bool opened = false;
         button.Click += (s, e) => {
             if (active == pane) return;
@@ -147,7 +157,7 @@ internal sealed partial class Workbench : Form
             Text = "星环  ·  " + (isLocal ? "本机（独立）" : title);
             pane.Show();
             pane.BringToFront();
-            home.Enabled = pane.Ready;
+            UpdateTools();
             if (!opened) { opened = true; pane.Connect(); }
         };
         return button;
@@ -165,7 +175,7 @@ internal sealed partial class Workbench : Form
         return path;
     }
 
-    enum Symbol { Desktop, Server, Home, Refresh }
+    enum Symbol { Sidebar, Desktop, Server, Home, Refresh }
 
     sealed class ToolButton : Button
     {
@@ -178,7 +188,7 @@ internal sealed partial class Workbench : Form
             Text = text;
             AccessibleName = text;
             symbol = icon;
-            iconOnly = icon == Symbol.Home || icon == Symbol.Refresh;
+            iconOnly = icon != Symbol.Desktop && icon != Symbol.Server;
             UseMnemonic = false;
             FlatStyle = FlatStyle.Flat;
             // Flat buttons default to Opaque. Paint the parent background into
@@ -187,7 +197,7 @@ internal sealed partial class Workbench : Form
             Cursor = Cursors.Hand;
             BackColor = Color.Transparent;
             Bounds = new Rectangle(left, 8, width, 28);
-            if (iconOnly) Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            if (icon == Symbol.Home || icon == Symbol.Refresh) Anchor = AnchorStyles.Top | AnchorStyles.Right;
         }
 
         public void SetCurrent(bool value)
@@ -237,6 +247,10 @@ internal sealed partial class Workbench : Form
         void DrawSymbol(Graphics g, Pen pen)
         {
             switch (symbol) {
+            case Symbol.Sidebar:
+                using (var frame = RoundRect(1.5f, 2.5f, 15, 13, 2.5f)) g.DrawPath(pen, frame);
+                g.DrawLine(pen, 6.5f, 3, 6.5f, 15);
+                break;
             case Symbol.Desktop:
                 using (var screen = RoundRect(1.5f, 2.5f, 15, 10.5f, 2)) g.DrawPath(pen, screen);
                 g.DrawLine(pen, 9, 13, 9, 16);

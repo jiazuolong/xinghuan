@@ -22,6 +22,14 @@ internal sealed class Workspace : Panel
     string origin;
     bool busy;
     public bool Ready { get; private set; }
+    public bool CanToggleSidebar
+    {
+        get {
+            if (!Ready) return false;
+            var path = view.Source.AbsolutePath;
+            return path == "/sessions" || path.StartsWith("/sessions/", StringComparison.Ordinal);
+        }
+    }
     public event Action Changed;
 
     public Workspace(string name, string path, bool isLocal)
@@ -90,6 +98,13 @@ internal sealed class Workspace : Panel
         Status("未能连接" + (local ? "本机" : " " + Name), message, false);
     }
 
+    public void ToggleSidebar()
+    {
+        if (!CanToggleSidebar) return;
+        view.CoreWebView2.ExecuteScriptAsync("document.dispatchEvent(new Event('xh-toggle-sidebar'))");
+        view.Focus();
+    }
+
     public void ShowSessions()
     {
         if (Ready && view.Source.AbsolutePath.TrimEnd('/') != "/sessions")
@@ -126,6 +141,9 @@ internal sealed class Workspace : Panel
             browser.Settings.IsStatusBarEnabled = false;
             browser.Settings.IsSwipeNavigationEnabled = false;
             browser.Settings.AreDevToolsEnabled = false;
+            browser.SourceChanged += (s, e) => {
+                if (Ready && Changed != null) Changed();
+            };
             browser.NavigationStarting += (s, e) => {
                 if (!e.Uri.StartsWith(origin + "/", StringComparison.Ordinal)) {
                     e.Cancel = true;

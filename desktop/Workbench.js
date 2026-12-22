@@ -149,10 +149,38 @@ function startWorkbench(css, planet) {
     }
 
     const isHome = () => /^\/sessions\/?$/.test(location.pathname)
+
+    function setupSidebar() {
+        const compact = matchMedia('(width < 920px)')
+        const backdrop = document.createElement('button')
+        backdrop.className = 'xh-sidebar-backdrop'
+        backdrop.setAttribute('aria-label', '收起侧栏')
+        const closeDrawer = () => backdrop.remove()
+        backdrop.onclick = closeDrawer
+        compact.addEventListener('change', closeDrawer)
+        navigation.addEventListener('currententrychange', closeDrawer)
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && !event.defaultPrevented) closeDrawer()
+        })
+        document.addEventListener('xh-toggle-sidebar', () => {
+            if (backdrop.isConnected) return closeDrawer()
+            const rail = document.querySelector('div[style*="--sidebar-w"]')
+            if (!rail) return
+            const visible = rail.getClientRects().length > 0
+            document.documentElement.toggleAttribute('data-xh-sidebar-collapsed', visible)
+            if (visible) return
+            document.querySelector('.sidebar-show-button')?.click()
+            // Compact conversations normally occupy the entire window. Open the
+            // list over them so the editor keeps its width and its draft.
+            if (compact.matches && !isHome()) document.body.append(backdrop)
+        })
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         const style = document.createElement('style')
         style.textContent = css
         document.head.append(style)
+        setupSidebar()
         let home = makeHome()
         // Wait only for the index outlet, never observe streaming messages.
         const pending = new MutationObserver(mount)

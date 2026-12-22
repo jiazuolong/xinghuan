@@ -56,17 +56,22 @@ div[style*="--sidebar-w"] {
     background: var(--xh-rail);
     padding-bottom: 56px;
 }
-.sidebar-resize-handle:not(:hover):not([data-dragging]) {
+/* Keep the list mounted and its chosen width intact. File panels have their own handle. */
+:root[data-xh-sidebar-collapsed] div[style*="--sidebar-w"],
+:root[data-xh-sidebar-collapsed] div[style*="--sidebar-w"] + .sidebar-resize-handle {
+    display: none;
+}
+div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-dragging]) {
     background: linear-gradient(to right, var(--xh-rail) 1px, var(--xh-line) 1px 2px, transparent 2px);
 }
-.session-list-scrollbar-offset { padding: 0 14px; }
+.session-list-scrollbar-offset { padding: 0 10px; }
 [data-testid="session-list-header-row"] {
     container-type: normal;
     flex-direction: column;
-    gap: 12px;
-    padding: 66px 0 0;
+    gap: 10px;
+    padding: 50px 0 0;
 }
-[data-testid="session-list-header-row"]:has([data-expanded="true"]) { padding: 15px 0 12px; }
+[data-testid="session-list-header-row"]:has([data-expanded="true"]) { padding: 12px 0; }
 [data-testid="session-list-search"][data-expanded="true"] > .relative.flex { min-height: 38px; border-radius: 11px; }
 .session-list-search-scope, .session-list-search-clear-endcap { min-width: 34px; min-height: 36px; }
 .session-list-search-clear-endcap { border-radius: 0 10px 10px 0; }
@@ -75,15 +80,14 @@ div[style*="--sidebar-w"] {
     width: 100%;
     gap: 2px;
     justify-content: end;
-    border-top: 1px solid var(--xh-line);
-    padding: 10px 0 4px;
+    padding: 4px 0;
 }
 [data-testid="session-list-header-actions"]::before {
     content: "会话";
     margin-right: auto;
-    padding-left: 8px;
+    padding-left: 11px;
     font-weight: 600;
-    font-size: .82rem;
+    font-size: .8rem;
     color: var(--app-hint);
 }
 [data-testid="session-list-header-actions"] button:not([role], .fixed) {
@@ -92,67 +96,59 @@ div[style*="--sidebar-w"] {
     border-radius: 8px;
 }
 [data-testid="session-list-header-actions"] button:not([role]) > svg { width: 18px; height: 18px; }
-[data-testid="session-list-header-actions"] [data-testid="session-toolbar-slot-new"] button,
-[data-testid="session-list-header-actions"] [data-testid="session-toolbar-slot-settings"] button {
-    position: absolute;
-    top: 15px;
-    left: 14px;
-    width: calc(100% - 28px);
-    height: 39px;
-    background: var(--xh-blue);
-    color: var(--app-bg);
-    border-radius: 11px;
-    gap: 6px;
-    font-weight: 600;
-    font-size: .9rem;
-}
-[data-testid="session-toolbar-slot-new"] button::after,
-[data-testid="session-toolbar-slot-settings"] button::after { content: attr(title); }
-[data-testid="session-toolbar-slot-new"] button:hover { filter: brightness(.94); }
-[data-testid="session-list-header-actions"] [data-testid="session-toolbar-slot-settings"] button {
+[data-testid="session-list-header-actions"] :is([data-testid="session-toolbar-slot-new"], [data-testid="session-toolbar-slot-settings"]) button,
+[data-testid="session-list-search"][data-expanded="false"]:not(:has([data-search-scope])) button {
     display: flex;
     align-items: center;
-    top: auto;
-    bottom: 9px;
-    color: var(--xh-quiet);
-    padding-left: 11px;
-    gap: 10px;
-    font-weight: 500;
+    justify-content: flex-start;
+    color: var(--app-fg);
     background: transparent;
+    padding: 0 11px;
+    gap: 10px;
+    border-radius: 9px;
+    height: 36px;
+    min-height: 36px;
+    font-size: .875rem;
+    font-weight: 400;
+    &:hover { background: var(--app-subtle-bg); }
 }
-div[style*="--sidebar-w"]::after {
-    content: "";
+[data-testid="session-list-header-actions"] :is([data-testid="session-toolbar-slot-new"], [data-testid="session-toolbar-slot-settings"]) button {
     position: absolute;
-    inset: auto 16px 56px;
-    height: 1px;
-    background: var(--xh-line);
+    left: 10px;
+    width: calc(100% - 20px);
 }
-[data-testid="session-list-header-actions"] [data-testid="session-toolbar-slot-settings"] button:hover {
-    background: var(--app-subtle-bg);
+[data-testid="session-toolbar-slot-new"] button { top: 12px; }
+[data-testid="session-toolbar-slot-settings"] button { bottom: 10px; }
+[data-testid="session-toolbar-slot-new"] button::after,
+[data-testid="session-toolbar-slot-settings"] button::after { content: attr(title); }
+[data-testid="session-toolbar-slot-new"] button > svg { display: none; }
+[data-testid="session-toolbar-slot-new"] button::before {
+    content: "";
+    width: 18px;
+    height: 18px;
+    background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M17.8 3.2a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4z'/%3E%3C/svg%3E") center/contain no-repeat;
 }
 [data-testid="session-list-header-row"] > [data-testid="session-list-search"] {
     width: 100%;
     flex: none;
+    --app-chat-user-chip-bg: var(--app-subtle-bg);
+    --app-chat-user-chip-fg: var(--app-fg);
+    --app-chat-user-chip-action-bg: var(--app-subtle-bg);
+    --app-chat-user-chip-action-fg: var(--xh-quiet);
+    --app-chat-user-chip-action-hover-fg: var(--app-fg);
 }
 [data-testid="session-list-search"][data-expanded="false"]:not(:has([data-search-scope])) > div,
 [data-testid="session-list-search"][data-expanded="false"]:not(:has([data-search-scope])) button {
     width: 100%;
-    border-radius: 10px;
-    min-height: 35px;
-}
-[data-testid="session-list-search"][data-expanded="false"]:not(:has([data-search-scope])) button {
-    background: var(--app-subtle-bg);
-    padding: 0 11px;
-    gap: 8px;
-    font-size: .84rem;
 }
 [data-testid="session-list-search"][data-expanded="false"]:not(:has([data-search-scope])) button::after {
     content: "搜索会话";
 }
-[data-testid="session-list-search"] svg { width: 17px; height: 17px; }
+[data-testid="session-list-search"] svg { width: 18px; height: 18px; }
 .session-list-scrollbar-offset > .text-xs:has(.tabular-nums) {
     color: var(--app-hint);
-    padding: 0 8px 8px;
+    padding: 0 11px 8px;
 }
 .session-list-scrollbar-offset > .text-xs .truncate { color: inherit; }
 /* Let the health summary wrap inside its two inline-flex tooltip wrappers. */
@@ -181,9 +177,9 @@ div[style*="--sidebar-w"]::after {
 .session-list-scrollbar-left [role="button"][aria-haspopup="menu"] > svg:nth-child(2) {
     width: 17px;
     height: 17px;
-    color: var(--xh-blue);
+    color: var(--xh-quiet);
 }
-.session-list-scrollbar-left [role="button"][aria-haspopup="menu"] .font-semibold { font-size: .84rem; }
+.session-list-scrollbar-left [role="button"][aria-haspopup="menu"] .font-semibold { font-size: .84rem; font-weight: 500; }
 .session-list-row { border-radius: 9px; }
 .session-list-row:hover { background: var(--app-subtle-bg); }
 .session-list-row:has(> .session-list-item[aria-current="page"]) { background: var(--xh-selected); }
@@ -301,6 +297,22 @@ div[style*="--sidebar-w"]::after {
 
 /* Keep the start page available in compact desktop windows. Chat and files
    retain HAPI's single-column back navigation below its 920px split point. */
+@media (width < 920px) {
+    .xh-sidebar-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 30;
+        background: #14151c30;
+    }
+    body:has(> .xh-sidebar-backdrop) div[style*="--sidebar-w"] {
+        display: flex;
+        position: fixed;
+        inset: 0 auto 0 0;
+        width: min(304px, 88vw);
+        z-index: 31;
+        box-shadow: 6px 0 24px #0002;
+    }
+}
 @media (680px <= width < 920px) {
     div[style*="--sidebar-w"]:has(~ .relative > .xh-home) {
         width: 264px;
