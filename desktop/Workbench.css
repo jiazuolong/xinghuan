@@ -484,8 +484,15 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
         max-height: min(28rem, 54vh);
         object-fit: contain;
         border-radius: inherit;
-        outline: 1px solid var(--xh-line);
-        outline-offset: -1px;
+    }
+    /* HAPI wraps tool images in a file card. Keep its controls for non-images and errors. */
+    [data-hapi-generated-media-id]:has([data-image-preview-trigger], > .animate-pulse) {
+        max-width: 100%;
+        background: transparent;
+        border: 0;
+        padding: 0;
+        > .truncate { display: none; }
+        > div:has(> [data-image-preview-trigger]) { background: transparent; }
     }
     .hapi-share-media-grid {
         [data-image-preview-trigger] { max-width: min(100%, 30rem); }
