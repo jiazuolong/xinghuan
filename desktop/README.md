@@ -36,7 +36,9 @@ powershell.exe -NoProfile -File .\desktop\build.ps1
 
 导入器要求一个已连接的 Runner 和一个工作根目录。它先备份星环数据库，再把独立的原生记录放进星环的 Codex 或 Claude 配置目录，在单个 SQLite 事务内写入历史、时间和搜索索引。已有会话和已被占用的原生文件不会被覆盖。星环中的历史目录与原项目分开，磁盘空间需要容纳源快照、原生文件和数据库备份。
 
-备份在 Hub 数据目录的 `anygent-imports` 下，按批次保存 `before.db`、`created.json` 和 `history.zip`。这些文件含完整私人历史，应按工作台数据保护。回退前先停止目标 Hub 并另存当前数据库及 WAL，核对导入后的新会话和消息，避免用旧备份覆盖新工作。
+Linux 导入器以 Runner 身份读取助手 Markdown 插图和图片链接引用的 `sandbox:/mnt/data/` 文件。单张上限 10 MiB，跳过符号链接、越界路径和不可读文件。图片及按消息编号建立的索引保存在导入工作目录的 `.anygent-images/<会话 ID>/` 下，原消息保持不变。桌面端在消息可见时加载插图，点击文字链接时加载对应图片。导入跳过已有会话，也不会更新其图片。
+
+备份在 Hub 数据目录的 `anygent-imports` 下，按批次保存 `before.db`、`created.json` 和 `history.zip`。`created.json` 列出新增的会话文件、图片及索引。这些文件含私人历史，应按工作台数据保护。回退前先停止目标 Hub 并另存当前数据库及 WAL，核对导入后的新会话和消息，避免用旧备份覆盖新工作。
 
 ## 本机
 

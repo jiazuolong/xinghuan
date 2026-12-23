@@ -40,8 +40,14 @@ function workspaceImagePath(path, directory) {
         return path.slice(root.length)
 }
 
-function showChatImage(image) {
-    const images = [...image.closest('.xh-images').querySelectorAll('img')]
+function importedImagePath(id, name) {
+    // The index lives in a writable project. Only accept relative image names under this session.
+    if (typeof name !== 'string' || /^(?:\/|[a-z]:)|(?:^|\/)\.\//i.test(name) ||
+        chatImagePath(encodeURIComponent(name)) !== name) return
+    return '.anygent-images/' + id + '/' + name
+}
+
+function showChatImage(image, images = [image]) {
     let index = images.indexOf(image)
     const dialog = document.createElement('dialog')
     dialog.className = 'xh-viewer'
@@ -90,7 +96,19 @@ function setupChatImages(client) {
     const candidates = 'a.aui-md-a, .aui-md-code:not(pre code, a code), .aui-md-p:not(:has(*)), ' +
         '.aui-md-a-inert[title^="/"], [data-hapi-markdown-image-fallback][title^="/"]'
     const signatures = new WeakMap()
-    let id, directory
+    const imported = new WeakSet()
+    let id, directory, imageIndex
+
+    async function readImage(session, path, label) {
+        const content = await client.readPreviewFile(session, path)
+        const ext = path.split('.').pop().toLowerCase()
+        const type = { jpg: 'jpeg', svg: 'svg+xml', ico: 'x-icon' }[ext] || ext
+        const image = new Image()
+        image.alt = label || path.split('/').pop()
+        image.src = 'data:image/' + type + ';base64,' + content
+        await image.decode()
+        return image
+    }
 
     async function load(button, path, label) {
         try {
@@ -100,17 +118,11 @@ function setupChatImages(client) {
                 path = workspaceImagePath(path, await directory)
             }
             if (!path || !button.isConnected || session !== id) return button.remove()
-            const content = await client.readImage(session, path)
-            const ext = path.split('.').pop().toLowerCase()
-            const type = { jpg: 'jpeg', svg: 'svg+xml', ico: 'x-icon' }[ext] || ext
-            const image = new Image()
-            image.alt = label || path.split('/').pop()
-            image.src = 'data:image/' + type + ';base64,' + content
-            await image.decode()
+            const image = await readImage(session, path, label)
             if (!button.isConnected || session !== id) return button.remove()
             button.append(image)
             button.title = '放大查看 · ' + path.split('/').pop()
-            button.onclick = () => showChatImage(image)
+            button.onclick = () => showChatImage(image, [...button.closest('.aui-md').querySelectorAll('.xh-images img')])
             button.disabled = false
         } catch {
             // The original file link remains usable if the runner cannot preview it.
@@ -118,9 +130,58 @@ function setupChatImages(client) {
         }
     }
 
+    async function readIndex(session) {
+        directory ??= client.details(session).then(s => s.metadata.path)
+        if (!/[\\/]Anygent[\\/]/.test(await directory) || session !== id) return
+        const data = await client.readPreviewFile(session, '.anygent-images/' + session + '/index.json')
+        return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(data), c => c.charCodeAt(0))))
+    }
+
+    async function renderImported(block) {
+        const nodes = block.querySelectorAll(
+            '[data-hapi-markdown-image-fallback][title^="sandbox:/mnt/data/"], a.aui-md-a[href="#"]')
+        if (!nodes.length) return
+        const session = id
+        // A project need not contain any imported images.
+        const index = await (imageIndex ??= readIndex(session).catch(() => null))
+        if (!index || !block.isConnected || session !== id) return
+        const ids = block.closest('.happy-message')?.dataset.hapiSourceMessageIds
+        if (!ids) return
+        const refs = ids.split(/[,\s]+/).flatMap(key => index[key] || []).filter(Array.isArray)
+        for (const node of nodes) {
+            const link = node.matches('a')
+            const label = node.textContent.trim()
+            const name = link ? null : chatImagePath(node.title.slice('sandbox:/mnt/data/'.length))
+            const match = refs.findIndex(([text, file]) => link ? text === label : text === null && file === name)
+            if (match < 0) continue
+            const path = importedImagePath(session, refs.splice(match, 1)[0][1])
+            if (!path || imported.has(node)) continue
+            imported.add(node)
+            if (link) {
+                node.addEventListener('click', async event => {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    try {
+                        const image = await readImage(session, path, label)
+                        if (session === id && node.isConnected) showChatImage(image)
+                    } catch { node.title = '无法读取图片' }
+                })
+            } else {
+                const gallery = document.createElement('span')
+                gallery.className = 'xh-images xh-inline'
+                const button = document.createElement('button')
+                button.type = 'button'
+                gallery.append(button)
+                node.after(gallery)
+                load(button, path, label)
+            }
+        }
+    }
+
     function render(block) {
         // Native Markdown thumbnails expose their filenames once the reads finish.
         if (block.querySelector('[data-hapi-markdown-image-loading]')) return
+        renderImported(block)
         const paths = new Map()
         const native = new Set([...block.querySelectorAll('[data-image-preview-file-name]')]
             .map(item => item.dataset.imagePreviewFileName))
@@ -133,7 +194,7 @@ function setupChatImages(client) {
             if (!path || native.has(path.split('/').pop()) || paths.has(path)) continue
             paths.set(path, label)
         }
-        const previous = block.querySelector(':scope > .xh-images')
+        const previous = block.querySelector(':scope > .xh-images:not(.xh-inline)')
         if (!previous && !paths.size) return
         const key = JSON.stringify([id, ...paths])
         if (signatures.get(previous) === key) return
@@ -185,6 +246,7 @@ function setupChatImages(client) {
         document.querySelector('.xh-viewer')?.close()
         id = next
         directory = null
+        imageIndex = null
         if (!id) return
         changes.observe(document.getElementById('root'), {
             childList: true, subtree: true, attributeFilter: ['data-status', 'href']

@@ -13,6 +13,7 @@ import sqlite3
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 import uuid
 import zipfile
@@ -226,11 +227,63 @@ def native_target(name, codex, claude, dest):
     return file
 
 
+SANDBOX = Path('/mnt/data')
+IMAGE_LIMIT = 10 * 1024 * 1024
+IMAGE_LINK = re.compile(r'(!?)\[([^\]\n]*)\]\(sandbox:/mnt/data/([^)\n]+)\)')
+
+
+def save_images(row, dest, created):
+    """Copy only referenced images readable by the runner. Keep the original messages intact."""
+    if not SANDBOX.is_absolute() or not SANDBOX.is_dir():
+        return
+    folder = dest / '.anygent-images' / row['id']
+    index = {}
+    copied = set()
+    for seq, (_, role, text) in enumerate(row['lines'], 1):
+        if role != 'ai':
+            continue
+        refs = []
+        for inline, label, raw in IMAGE_LINK.findall(text):
+            name = urllib.parse.unquote(raw)
+            if (not re.search(r'\.(?:apng|avif|bmp|gif|ico|jpe?g|png|svg|webp)$', name, re.I)
+                    or re.search(r'[:\\?#\x00-\x1f]', name)
+                    or any(part in ('', '.', '..') for part in name.split('/'))):
+                continue
+            if name not in copied:
+                source = SANDBOX / name
+                try:
+                    if source.resolve() != source or not source.is_file():
+                        continue
+                    with source.open('rb') as stream:
+                        data = stream.read(IMAGE_LIMIT + 1)
+                except (OSError, RuntimeError):
+                    continue
+                if not data or len(data) > IMAGE_LIMIT:
+                    continue
+                target = folder / name
+                check(target.resolve() == target, 'Unsafe image target')
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with target.open('xb') as out:
+                    created.append(target)
+                    out.write(data)
+                copied.add(name)
+            # HAPI retains the URL on inline images, but only the label on sandbox links.
+            refs.append([None if inline else label.strip(), name])
+        if refs:
+            index[stable_id(row['id'] + '/' + str(seq))] = refs
+    if index:
+        path = folder / 'index.json'
+        with path.open('x', encoding='utf-8') as out:
+            created.append(path)
+            out.write(encode(index))
+
+
 def save_transcripts(rows, archive, root, codex, claude, created):
     for r in rows:
         dest = directory(root, r['workspace'])
         check(dest.resolve().is_relative_to(root), 'Unsafe workspace')
         dest.mkdir(parents=True, exist_ok=True)
+        save_images(r, dest, created)
         for name in r['files']:
             path = native_target(name, codex, claude, dest)
             path.parent.mkdir(parents=True, exist_ok=True)

@@ -4,8 +4,8 @@ const { readFileSync } = require('node:fs')
 const { runInNewContext } = require('node:vm')
 
 const source = readFileSync(require.resolve('../desktop/ChatImages.js'), 'utf8')
-const { chatFilePath, chatImagePath, workspaceImagePath, attachmentPreview } = runInNewContext(
-    source + '\n;({ chatFilePath, chatImagePath, workspaceImagePath, attachmentPreview })',
+const { chatFilePath, chatImagePath, workspaceImagePath, importedImagePath, attachmentPreview } = runInNewContext(
+    source + '\n;({ chatFilePath, chatImagePath, workspaceImagePath, importedImagePath, attachmentPreview })',
     {
         URLSearchParams, TextDecoder, atob,
         FileReader: class {
@@ -49,6 +49,14 @@ test('absolute paths stay within the workspace, using the session platform casin
     assert.equal(workspaceImagePath('/srv/Demo/img/a.jpg', '/srv/demo'), undefined)
     assert.equal(workspaceImagePath('C:/Demo-copy/a.jpg', 'C:\\Demo'), undefined)
     assert.equal(workspaceImagePath('/img/a.jpg', ''), undefined)
+})
+
+test('imported previews only read relative images under the session image folder', () => {
+    assert.equal(importedImagePath('demo', '图/plot 1.png'), '.anygent-images/demo/图/plot 1.png')
+    for (const path of ['../other.png', 'img/../../other.png', 'C:/file.png', '/tmp/test.png',
+        'a\\file.png', 'https://example.invalid/a.png', 'note.pdf', 'a.png?query', null]) {
+        assert.equal(importedImagePath('demo', path), undefined, path)
+    }
 })
 
 test('home attachments use HAPI preview metadata only for images up to 5 MiB', async () => {

@@ -80,6 +80,53 @@ class ImportTest(unittest.TestCase):
             self.run_import()
         self.assertEqual(b'existing', dest.read_bytes())
 
+    def test_import_sandbox_images_in_place_and_by_link(self):
+        data = self.root / 'data'
+        (data / 'plots').mkdir(parents=True)
+        (data / 'plots' / '图 1.png').write_bytes(b'preview')
+        (data / 'full.svg').write_bytes(b'<svg/>')
+        text = ('![局部](sandbox:/mnt/data/plots/图%201.png)\n'
+                '[大图](sandbox:/mnt/data/full.svg) [再看](sandbox:/mnt/data/full.svg)')
+        self.cache['messages'][-1]['text'] = text
+        (self.profile / 'messages/one.json').write_text(json.dumps(self.cache))
+        with patch.object(imp, 'SANDBOX', data):
+            row, = self.run_import()
+        folder = imp.directory(self.root / 'work', 'project') / '.anygent-images' / row['id']
+        msg, body = self.db.execute('select id, content from messages where seq=2').fetchone()
+        self.assertEqual(text, json.loads(body)['content']['data']['message'])
+        self.assertEqual({msg: [[None, 'plots/图 1.png'], ['大图', 'full.svg'], ['再看', 'full.svg']]},
+                         imp.load(folder / 'index.json'))
+        self.assertEqual(b'preview', (folder / 'plots/图 1.png').read_bytes())
+        self.assertEqual(b'<svg/>', (folder / 'full.svg').read_bytes())
+        self.assertEqual(4, len(imp.load(next(self.root.glob('anygent-imports/*/created.json')))))
+
+    def test_only_bounded_sandbox_images_referenced_by_assistant_are_copied(self):
+        data = self.root / 'data'
+        data.mkdir()
+        (self.root / 'outside.png').write_bytes(b'no')
+        for name in ['large.png', 'user.png', 'document.pdf', 'other.png']:
+            (data / name).write_bytes(b'large' if name == 'large.png' else b'no')
+        bad = ['../outside.png', '%2E%2E%2Foutside.png', '..%5Coutside.png', 'document.pdf',
+               'missing.png', 'large.png', 'other.png%00.jpg', '/other.png']
+        row = dict(id='demo', lines=[
+            (0, 'human', '![test](sandbox:/mnt/data/user.png)'),
+            (1, 'ai', '![test](file:///mnt/data/other.png) ' +
+             ' '.join('[a](sandbox:/mnt/data/' + name + ')' for name in bad))])
+        created = []
+        with patch.object(imp, 'SANDBOX', data), patch.object(imp, 'IMAGE_LIMIT', 4):
+            imp.save_images(row, self.root / 'dest', created)
+        self.assertEqual([], created)
+
+    def test_failed_import_rolls_back_copied_images_and_index(self):
+        (self.root / 'plot.png').write_bytes(b'image')
+        self.cache['messages'][-1]['text'] = '![plot](sandbox:/mnt/data/plot.png)'
+        (self.profile / 'messages/one.json').write_text(json.dumps(self.cache))
+        with patch.object(imp, 'SANDBOX', self.root), patch.object(imp, 'insert', side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                self.run_import()
+        self.assertFalse(any(p.is_file() for p in (self.root / 'work').rglob('*')))
+        self.assertEqual(b'image', (self.root / 'plot.png').read_bytes())
+
     def test_filter_and_isolate_unlinked_accounts(self):
         with patch.object(imp, 'profiles', return_value=[self.profile]):
             self.assertEqual([], imp.stage(self.zip, provider='claude'))

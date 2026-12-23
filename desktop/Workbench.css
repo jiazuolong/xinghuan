@@ -466,6 +466,8 @@ div[style*="--sidebar-w"] + .sidebar-resize-handle:not(:hover):not([data-draggin
         gap: 10px;
         margin-block: 10px 4px;
     }
+    [data-hapi-markdown-image-fallback]:has(+ .xh-inline img),
+    .xh-inline:not(:has(img)) { display: none; }
     .xh-images button, [data-image-preview-trigger] {
         max-width: 100%;
         border-radius: 12px;
