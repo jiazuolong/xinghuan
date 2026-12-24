@@ -35,8 +35,10 @@ function startWorkbench(css, logo) {
         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`
     const chevron = icon('m6 9 6 6 6-6')
     const plus = icon('M12 5v14M5 12h14')
+    const folder = icon('M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z')
     const shield = icon('M12 3 4 6v5c0 5 4 8 8 10 4-2 8-5 8-10V6l-8-3Zm-3 9 2 2 4-4')
     const bars = icon('M5 18v-3m5 3v-7m5 7V7m5 11V4')
+    const errorText = error => error instanceof TypeError ? '连接中断，请检查工作台后重试。' : error.message
 
     function makeHome() {
         const home = document.createElement('main')
@@ -74,7 +76,7 @@ function startWorkbench(css, logo) {
                 </form>
                 <div class="xh-targets">
                     <label>
-                        ${icon('M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z')}
+                        ${folder}
                         <select aria-label="工作目录"></select>${chevron}
                     </label>
                     <label>
@@ -145,7 +147,7 @@ function startWorkbench(css, logo) {
         }
         function showError(error) {
             status.textContent = ''
-            alert.textContent = error instanceof TypeError ? '连接中断，请检查工作台后重试。' : error.message
+            alert.textContent = errorText(error)
         }
         function fillProjects() {
             const roots = projects.filter(item => item.root)
@@ -393,10 +395,100 @@ function startWorkbench(css, logo) {
             initialized = false
             history.pushState(null, '', '/sessions')
         }
-        return { home, init, continueRecord }
+        function openProject(project, selectedAgent) {
+            // Keep an unsent draft attached to its original project.
+            if (!input.value && !files.length && !home.inert) {
+                lastProject = project
+                agent = selectedAgent
+                requested = null
+                initialized = false
+            }
+            history.pushState(null, '', '/sessions/' + encodeURIComponent(project.id))
+        }
+        return { home, init, continueRecord, openProject }
     }
 
     const isHome = () => /^\/sessions\/?$/.test(location.pathname)
+
+    async function newProject(openProject) {
+        const dialog = document.createElement('dialog')
+        dialog.className = 'xh-project'
+        dialog.setAttribute('aria-labelledby', 'xh-project-title')
+        dialog.innerHTML = `
+            <form>
+                <h2 id="xh-project-title">新建项目</h2>
+                <input name="projectName" aria-label="项目名称" placeholder="项目名称" autocomplete="off"
+                    spellcheck="false" required autofocus aria-describedby="xh-project-error">
+                <div class="xh-location">
+                    ${folder}
+                    <span>正在读取保存位置…</span>
+                    <select name="root" aria-label="保存位置" hidden></select>
+                </div>
+                <p id="xh-project-error" role="alert"></p>
+                <footer>
+                    <select name="provider" aria-label="项目代理"></select>
+                    <button type="button">取消</button>
+                    <button type="submit" disabled>创建</button>
+                </footer>
+            </form>`
+        const form = dialog.querySelector('form')
+        const { projectName, root, provider } = form.elements
+        const locationHint = form.querySelector('.xh-location span')
+        const error = form.querySelector('[role=alert]')
+        const [cancel, submit] = form.querySelectorAll('button')
+        for (const [key, { label }] of Object.entries(agents)) provider.add(new Option(label, key))
+        const selected = document.querySelector('.xh-agents [aria-pressed=true]')?.dataset.agent
+        if (selected) provider.value = selected
+        let roots = []
+        function update() {
+            submit.disabled = !roots[root.value] || !projectName.value.trim() || projectName.disabled
+        }
+        form.oninput = () => {
+            if (roots.length) error.textContent = ''
+            update()
+        }
+        dialog.onkeydown = event => event.stopPropagation()
+        dialog.oncancel = event => { if (cancel.disabled) event.preventDefault() }
+        cancel.onclick = () => dialog.close()
+        dialog.onclose = () => dialog.remove()
+        form.onsubmit = async event => {
+            event.preventDefault()
+            if (submit.disabled) return
+            const target = roots[root.value]
+            const agent = provider.value
+            projectName.disabled = root.disabled = provider.disabled = cancel.disabled = submit.disabled = true
+            submit.textContent = '创建中…'
+            error.textContent = ''
+            try {
+                const project = await client.createProject(target, projectName.value, agent, agents[agent].modes[0])
+                dialog.close()
+                openProject(project, agent)
+            } catch (failure) {
+                projectName.disabled = root.disabled = provider.disabled = cancel.disabled = false
+                submit.textContent = '创建'
+                error.textContent = errorText(failure)
+                update()
+                projectName.focus()
+            }
+        }
+        document.body.append(dialog)
+        dialog.showModal()
+        try {
+            roots = await client.projectRoots()
+            if (!dialog.open) return
+            if (!roots.length) throw new Error('没有可用的保存位置，请检查工作台连接和工作根目录。')
+            if (roots.length > 1) root.add(new Option('选择保存位置', ''))
+            for (const [i, item] of roots.entries())
+                root.add(new Option((item.host || item.machineId) + ' · ' + item.directory, i))
+            root.hidden = roots.length === 1
+            locationHint.hidden = !root.hidden
+            locationHint.textContent = '保存到 ' + roots[0].directory
+            update()
+        } catch (failure) {
+            locationHint.parentElement.hidden = true
+            error.textContent = errorText(failure)
+        }
+    }
 
     function setupSidebar() {
         const compact = matchMedia('(width < 920px)')
@@ -429,13 +521,22 @@ function startWorkbench(css, logo) {
         style.textContent = css
         document.head.append(style)
         setupSidebar()
-        const { home, init, continueRecord } = makeHome()
+        const { home, init, continueRecord, openProject } = makeHome()
+        const create = document.createElement('button')
+        create.type = 'button'
+        create.className = 'xh-new-project'
+        create.innerHTML = plus + '新建项目'
+        create.onclick = () => newProject(openProject)
         setupChat({ modeNames, levels, plus, shield, bars, chevron, client, continueRecord })
         setupChatImages(client)
-        // Wait only for the index outlet, never observe streaming messages.
+        // The sidebar persists across the session list, chat and new-session routes.
         const pending = new MutationObserver(mount)
         function mount() {
-            const pane = document.querySelector('div[style*="--sidebar-w"] ~ .relative.hidden')
+            const rail = document.querySelector('div[style*="--sidebar-w"]')
+            if (!rail) return
+            if (create.parentElement !== rail) rail.prepend(create)
+            if (!isHome()) return pending.disconnect()
+            const pane = rail.parentElement.querySelector(':scope > .relative.hidden')
             if (!pane) return
             pending.disconnect()
             pane.append(home)
@@ -446,7 +547,7 @@ function startWorkbench(css, logo) {
                 : location.pathname === '/share' ? 'share' : ''
             pending.disconnect()
             home.remove()
-            if (!isHome()) return
+            if (!/^\/sessions(?:\/|$)/.test(location.pathname)) return
             pending.observe(document.getElementById('root'), { childList: true, subtree: true })
             mount()
         }

@@ -45,6 +45,69 @@ function fixture(routes = {}) {
     return { client, requests }
 }
 
+test('project locations include only configured roots on online machines', async () => {
+    const { client, requests } = fixture({ '/machines': { machines: [
+        { id: 'offline', active: false, metadata: { workspaceRoots: ['/old'] } },
+        { id: 'other', active: true, metadata: {} },
+        { id: 'a', active: true, metadata: { platform: 'linux', workspaceRoots: ['/srv/a', '/srv/b'] } },
+        { id: 'b', active: true, metadata: { platform: 'win32', workspaceRoots: ['D:\\Projects'] } }
+    ] } })
+    const roots = await client.projectRoots()
+    assert.deepEqual(Array.from(roots, r => [r.machineId, r.directory, r.platform]), [
+        ['a', '/srv/a', 'linux'], ['a', '/srv/b', 'linux'], ['b', 'D:\\Projects', 'win32']
+    ])
+    assert.deepEqual(requests, [['/machines', undefined]])
+})
+
+for (const [platform, root, path, agent, permissionMode] of [
+    ['win32', 'D:\\Projects\\', 'D:\\Projects\\观星 夜', 'codex', 'default'],
+    ['linux', '/srv/projects', '/srv/projects/观星 夜', 'agy', 'request-review'],
+    ['linux', '/', '/观星 夜', 'claude', 'default']
+]) {
+    test('new project opens one blank session under ' + root, async () => {
+        const { client, requests } = fixture({
+            '/machines/m/paths/exists': { exists: { [path]: false } },
+            '/machines/m/spawn': { type: 'success', sessionId: 'new-id' }
+        })
+        const result = await client.createProject({ machineId: 'm', platform, directory: root },
+            '  观星 夜  ', agent, permissionMode)
+        assert.equal(result.id, 'new-id')
+        assert.equal(result.directory, path)
+        assert.deepEqual(requests, [
+            ['/machines/m/paths/exists', { paths: [path] }],
+            ['/machines/m/spawn', { directory: path, agent, permissionMode, sessionType: 'simple' }]
+        ])
+    })
+}
+
+test('invalid project names never reach the runner', async () => {
+    const { client, requests } = fixture()
+    const root = { machineId: 'm', directory: 'C:\\Projects', platform: 'win32' }
+    for (const name of [' ', '.', '..', 'a/b', '..\\folder', 'a\0b', 'D:demo', 'bad*', 'dot.', 'NUL', 'com2.txt', 'LPT¹'])
+        await assert.rejects(client.createProject(root, name, 'codex', 'default'), /名称/)
+    assert.deepEqual(requests, [])
+})
+
+test('project creation rejects duplicates, paths outside the root, and missing checks', async () => {
+    const root = { machineId: 'm', directory: '/projects', platform: 'linux' }
+    const directory = '/projects/demo'
+    for (const check of [
+        { exists: { [directory]: true } },
+        { exists: { [directory]: false }, outsideWorkspaceRoots: [directory] },
+        { exists: {} }
+    ]) {
+        const { client, requests } = fixture({ '/machines/m/paths/exists': check })
+        await assert.rejects(client.createProject(root, 'demo', 'codex', 'default'), /同名|超出|确认/)
+        assert.equal(requests.length, 1)
+    }
+})
+
+test('sending from the home page still requires an existing project', async () => {
+    const { client, requests } = fixture({ '/machines/m/paths/exists': { exists: { '/missing': false } } })
+    await assert.rejects(client.spawn({ machineId: 'm', directory: '/missing' }, 'codex', {}), /不存在/)
+    assert.equal(requests.length, 1)
+})
+
 test('preview file reads are scoped to the session and bounded on the runner', async () => {
     const url = '/sessions/demo/file?path=img%2Fa%20%26%20b.png&maxBytes=10485760'
     const { client, requests } = fixture({ [url]: { success: true, size: 1, content: 'AA==' } })
