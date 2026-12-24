@@ -45,25 +45,13 @@ function createTaskClient() {
     const machine = id => '/machines/' + encodeURIComponent(id)
     const session = id => '/sessions/' + encodeURIComponent(id)
 
-    async function onlineMachines() {
-        const { machines } = await request('/machines', undefined, '无法读取机器列表。')
-        return machines.filter(item => item.active)
-    }
-
-    async function projectRoots() {
-        const machines = await onlineMachines()
-        return machines.flatMap(({ id, metadata }) => (metadata?.workspaceRoots ?? []).map(directory => ({
-            machineId: id, host: metadata.host, directory, platform: metadata.platform
-        })))
-    }
-
     async function projects() {
-        const [machines, { sessions }] = await Promise.all([
-            onlineMachines(),
+        const [{ machines }, { sessions }] = await Promise.all([
+            request('/machines', undefined, '无法读取机器列表。'),
             request('/sessions', undefined, '无法读取会话列表。')
         ])
         const projects = []
-        for (const item of machines) {
+        for (const item of machines.filter(item => item.active)) {
             const related = sessions.filter(s => s.metadata?.machineId === item.id)
             const roots = item.metadata?.workspaceRoots ?? []
             const paths = new Set([...roots, ...related.map(s => s.metadata.path)].filter(Boolean))
@@ -115,33 +103,23 @@ function createTaskClient() {
         return result.content
     }
 
-    async function createProject(root, name, agent, permissionMode) {
-        name = name.trim()
-        if (!name || name === '.' || name === '..' || /[\\/\x00-\x1f]/.test(name))
-            throw new Error('请输入项目名称，不能包含路径或斜杠。')
-        const windows = root.platform === 'win32'
-        if (windows && (/[<>:"|?*]|\.$/.test(name) ||
-            /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(name)))
-            throw new Error('此名称不能用作 Windows 文件夹名，请换一个名称。')
-        const separator = windows ? '\\' : '/'
-        const directory = root.directory.replace(windows ? /[\\/]+$/ : /\/+$/, '') + separator + name
-        const id = await spawn({ machineId: root.machineId, directory }, agent, { permissionMode }, true)
-        return { id, directory, machineId: root.machineId }
+    async function openLocalProject({ machineId, directory }, agent, permissionMode) {
+        const { sessions } = await request('/sessions?order=updatedAt', undefined, '无法读取项目会话。')
+        const existing = sessions.find(({ metadata }) => metadata?.machineId === machineId &&
+            metadata.path.toLowerCase() === directory.toLowerCase())
+        if (existing) return { id: existing.id, machineId, directory: existing.metadata.path }
+        const id = await spawn({ machineId, directory }, agent, { permissionMode })
+        return { id, machineId, directory }
     }
 
-    async function spawn({ machineId, directory }, agent, settings, createDirectory = false) {
+    async function spawn({ machineId, directory }, agent, settings) {
         const base = machine(machineId)
         const check = await request(base + '/paths/exists', { paths: [directory] }, '无法检查工作目录。')
         if (check.outsideWorkspaceRoots?.includes(directory)) throw new Error('目录超出工作区范围，请重新选择。')
-        const exists = check.exists?.[directory]
-        if (typeof exists !== 'boolean') throw new Error('无法确认目录状态，请重试。')
-        if (createDirectory && exists) throw new Error('已有同名文件夹，请换一个项目名称。')
-        if (!createDirectory && !exists) throw new Error('工作目录不存在，请重新选择。')
-        // HAPI creates a missing directory as part of a simple session spawn.
+        if (check.exists?.[directory] !== true) throw new Error('工作目录不存在或无法访问，请重新选择。')
         const result = await request(base + '/spawn', {
             directory, agent, sessionType: 'simple', ...settings
-        }, createDirectory ? '未能打开项目，请检查文件夹名称、写入权限和代理是否可用。'
-                           : '无法创建会话，请检查工作目录和代理登录状态。')
+        }, '无法创建会话，请检查工作目录和代理登录状态。')
         if (result.type !== 'success' || !result.sessionId) throw new Error('未能创建会话，请检查工作台连接。')
         return result.sessionId
     }
@@ -214,7 +192,7 @@ function createTaskClient() {
             JSON.stringify(turns) + '\n\n请只处理当前请求。\n'
     }
 
-    return { projects, projectRoots, createProject, models, details, readPreviewFile, spawn, resume,
+    return { projects, openLocalProject, models, details, readPreviewFile, spawn, resume,
         configure, upload, send, historyPrompt }
 }
 

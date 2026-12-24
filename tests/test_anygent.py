@@ -45,6 +45,20 @@ class ImportTest(unittest.TestCase):
         self.zip = ZipFile(self.root / 'stage.zip', 'w')
         self.addCleanup(self.zip.close)
 
+    @unittest.skipUnless(imp.os.name == 'nt', 'Windows desktop connector')
+    def test_import_uses_dedicated_root_when_personal_folders_are_open(self):
+        self.db.executescript('''
+            pragma user_version=39;
+            create table machines(id, namespace, active, metadata);
+        ''')
+        (self.root / 'runner.state.json').write_text('{"startedWithMachineId":"local"}')
+        default = self.root / 'HAPI-Try'
+        default.mkdir()
+        metadata = dict(happyCliVersion='0.37.3', happyHomeDir=str(self.root),
+                        workspaceRoots=[str(default), str(self.profile)])
+        self.db.execute("insert into machines values('local','default',1,?)", (json.dumps(metadata),))
+        self.assertEqual(imp.machine(self.db, self.root)[2], default)
+
     def run_import(self):
         with patch.object(imp, 'profiles', return_value=[self.profile]):
             rows = imp.stage(self.zip, imp.stable_id('project'), 'codex')

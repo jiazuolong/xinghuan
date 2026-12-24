@@ -45,61 +45,64 @@ function fixture(routes = {}) {
     return { client, requests }
 }
 
-test('project locations include only configured roots on online machines', async () => {
-    const { client, requests } = fixture({ '/machines': { machines: [
-        { id: 'offline', active: false, metadata: { workspaceRoots: ['/old'] } },
-        { id: 'other', active: true, metadata: {} },
-        { id: 'a', active: true, metadata: { platform: 'linux', workspaceRoots: ['/srv/a', '/srv/b'] } },
-        { id: 'b', active: true, metadata: { platform: 'win32', workspaceRoots: ['D:\\Projects'] } }
-    ] } })
-    const roots = await client.projectRoots()
-    assert.deepEqual(Array.from(roots, r => [r.machineId, r.directory, r.platform]), [
-        ['a', '/srv/a', 'linux'], ['a', '/srv/b', 'linux'], ['b', 'D:\\Projects', 'win32']
+const localFolder = { machineId: 'desktop', directory: 'D:\\设计 项目\\春日 [A] & #1' }
+const localCheck = '/machines/desktop/paths/exists'
+const recent = '/sessions?order=updatedAt'
+
+test('the chosen Windows folder itself becomes the project, without a child directory or message', async () => {
+    const { directory } = localFolder
+    const { client, requests } = fixture({
+        [recent]: { sessions: [] },
+        [localCheck]: { exists: { [directory]: true } },
+        '/machines/desktop/spawn': { type: 'success', sessionId: 'blank' }
+    })
+    const result = await client.openLocalProject(localFolder, 'codex', 'default')
+    assert.deepEqual({ ...result }, { ...localFolder, id: 'blank' })
+    assert.deepEqual(requests, [
+        [recent, undefined],
+        [localCheck, { paths: [directory] }],
+        ['/machines/desktop/spawn', { directory, agent: 'codex', sessionType: 'simple', permissionMode: 'default' }]
     ])
-    assert.deepEqual(requests, [['/machines', undefined]])
 })
 
-for (const [platform, root, path, agent, permissionMode] of [
-    ['win32', 'D:\\Projects\\', 'D:\\Projects\\观星 夜', 'codex', 'default'],
-    ['linux', '/srv/projects', '/srv/projects/观星 夜', 'agy', 'request-review'],
-    ['linux', '/', '/观星 夜', 'claude', 'default']
+test('choosing a project again opens the latest matching local conversation', async () => {
+    const { directory: path, machineId } = localFolder
+    const { client, requests } = fixture({ [recent]: { sessions: [
+        { id: 'remote', metadata: { machineId: 'other', path } },
+        { id: 'child', metadata: { machineId, path: path + '\\sub' } },
+        { id: 'other', metadata: { machineId, path: 'C:\\春日 [A] & #1' } },
+        { id: 'latest', metadata: { machineId, path } },
+        { id: 'previous', metadata: { machineId, path } }
+    ] } })
+    const result = await client.openLocalProject({ machineId, directory: path.toLowerCase() }, 'codex', 'default')
+    assert.deepEqual({ ...result }, { ...localFolder, id: 'latest' })
+    assert.deepEqual(requests, [[recent, undefined]])
+})
+
+for (const [reason, check] of [
+    ['outside roots', { exists: {}, outsideWorkspaceRoots: [localFolder.directory] }],
+    ['removed folder', { exists: { [localFolder.directory]: false } }],
+    ['incomplete reply', { exists: {} }]
 ]) {
-    test('new project opens one blank session under ' + root, async () => {
-        const { client, requests } = fixture({
-            '/machines/m/paths/exists': { exists: { [path]: false } },
-            '/machines/m/spawn': { type: 'success', sessionId: 'new-id' }
-        })
-        const result = await client.createProject({ machineId: 'm', platform, directory: root },
-            '  观星 夜  ', agent, permissionMode)
-        assert.equal(result.id, 'new-id')
-        assert.equal(result.directory, path)
-        assert.deepEqual(requests, [
-            ['/machines/m/paths/exists', { paths: [path] }],
-            ['/machines/m/spawn', { directory: path, agent, permissionMode, sessionType: 'simple' }]
-        ])
+    test('a folder cannot start a session after a failed check – ' + reason, async () => {
+        const { client, requests } = fixture({ [recent]: { sessions: [] }, [localCheck]: check })
+        await assert.rejects(client.openLocalProject(localFolder, 'codex', 'default'), /目录/)
+        assert.deepEqual(requests.map(([url]) => url), [recent, localCheck])
     })
 }
 
-test('invalid project names never reach the runner', async () => {
-    const { client, requests } = fixture()
-    const root = { machineId: 'm', directory: 'C:\\Projects', platform: 'win32' }
-    for (const name of [' ', '.', '..', 'a/b', '..\\folder', 'a\0b', 'D:demo', 'bad*', 'dot.', 'NUL', 'com2.txt', 'LPT¹'])
-        await assert.rejects(client.createProject(root, name, 'codex', 'default'), /名称/)
-    assert.deepEqual(requests, [])
-})
-
-test('project creation rejects duplicates, paths outside the root, and missing checks', async () => {
-    const root = { machineId: 'm', directory: '/projects', platform: 'linux' }
-    const directory = '/projects/demo'
-    for (const check of [
-        { exists: { [directory]: true } },
-        { exists: { [directory]: false }, outsideWorkspaceRoots: [directory] },
-        { exists: {} }
-    ]) {
-        const { client, requests } = fixture({ '/machines/m/paths/exists': check })
-        await assert.rejects(client.createProject(root, 'demo', 'codex', 'default'), /同名|超出|确认/)
-        assert.equal(requests.length, 1)
-    }
+test('additional roots stay together with the default root and their conversations', async () => {
+    const { directory: path, machineId } = localFolder
+    const { client } = fixture({
+        '/machines': { machines: [
+            { id: 'offline', active: false, metadata: { workspaceRoots: ['C:\\other'] } },
+            { id: machineId, active: true, metadata: { workspaceRoots: ['C:\\Default', path] } }
+        ] },
+        '/sessions': { sessions: [{ id: 'existing', metadata: { machineId, path } }] }
+    })
+    const result = await client.projects()
+    assert.deepEqual(Array.from(result, item => item.directory), ['C:\\Default', path])
+    assert.equal(result[1].sessions[0].id, 'existing')
 })
 
 test('sending from the home page still requires an existing project', async () => {

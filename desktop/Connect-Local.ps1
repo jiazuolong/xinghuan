@@ -1,8 +1,11 @@
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $root = Join-Path $env:LOCALAPPDATA 'HapiWorkbench\Local'
 $hapi = Join-Path $env:LOCALAPPDATA 'Programs\HAPI\hapi.exe'
 $codex = Join-Path $env:APPDATA 'npm\node_modules\@openai\codex\node_modules\@openai\codex-win32-x64\vendor\x86_64-pc-windows-msvc\bin\codex.exe'
 $workspace = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'HAPI-Try'
+$project = $env:XINGHUAN_PROJECT
+$env:XINGHUAN_PROJECT = $null
 $port = 3007
 $url = "http://127.0.0.1:$port"
 if (!(Test-Path -LiteralPath $hapi -PathType Leaf) -or !(Test-Path -LiteralPath $codex -PathType Leaf)) { exit 2 }
@@ -42,7 +45,7 @@ if (!(Test-Path -LiteralPath $settings)) {
 }
 # An optional local-only login connector runs before opening the Hub.
 $login = Join-Path $root 'Sync-Login.ps1'
-if (Test-Path -LiteralPath $login -PathType Leaf) {
+if (!$project -and (Test-Path -LiteralPath $login -PathType Leaf)) {
     try { & $login 6>$null | Out-Null } catch { exit 4 }
 }
 
@@ -78,7 +81,7 @@ function Get-LocalRunnerState {
     # The Hub can briefly report a stale online machine after a restart.
     $file = Join-Path $env:HAPI_HOME 'runner.state.json'
     if (!(Test-Path -LiteralPath $file)) { return }
-    $state = Get-Content -Raw -LiteralPath $file | ConvertFrom-Json
+    $state = Get-Content -Raw -Encoding UTF8 -LiteralPath $file | ConvertFrom-Json
     if (!$state.pid -or $state.startedWithApiUrl -ne $url) { return }
     $process = Get-Process -Id $state.pid -ErrorAction SilentlyContinue
     if ($process.Path -eq $hapi) { return $state }
@@ -86,22 +89,54 @@ function Get-LocalRunnerState {
 function Get-WorkbenchRunner {
     $state = Get-LocalRunnerState
     if (!$state) { return }
-    $machines = (Invoke-RestMethod "$url/api/machines" -Headers $headers -MaximumRedirection 0 -TimeoutSec 4).machines
+    # Windows PowerShell decodes application/json without a charset as Latin-1.
+    $response = Invoke-WebRequest "$url/api/machines" -UseBasicParsing -Headers $headers -MaximumRedirection 0 -TimeoutSec 4
+    $machines = ([Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) | ConvertFrom-Json).machines
     $machines | Where-Object {
-        $_.active -and $_.id -eq $state.startedWithMachineId -and $_.metadata.happyHomeDir -eq $env:HAPI_HOME
+        $_.active -and $_.id -eq $state.startedWithMachineId -and $_.metadata.happyHomeDir -eq $env:HAPI_HOME -and
+        $_.runnerState.pid -eq $state.pid -and ($_.metadata.workspaceRoots -join '|') -eq ($roots -join '|')
     }
 }
-if (!(Get-LocalRunnerState)) {
-    $runner = Start-Process -FilePath $hapi -ArgumentList ('runner start --workspace-root "' + $workspace + '"') `
-        -WorkingDirectory $workspace -WindowStyle Hidden -PassThru `
+# Only the native picker adds local folders. Keep the import directory first.
+$folders = Join-Path $root 'Projects.txt'
+$roots = @($workspace)
+if (Test-Path -LiteralPath $folders) {
+    foreach ($path in [IO.File]::ReadAllLines($folders)) {
+        if ($path -and $path -notmatch '"' -and $roots -notcontains $path -and [IO.Directory]::Exists($path)) {
+            $roots += $path
+        }
+    }
+}
+if ($project) {
+    if ($project -match '["\r\n]' -or ![IO.Directory]::Exists($project)) { throw 'Invalid project folder' }
+    $project = [IO.Path]::GetFullPath($project)
+    $covered = $roots | Where-Object {
+        $_ -eq $project -or $project.StartsWith($_.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)
+    }
+    if (!$covered) { $roots += $project }
+}
+
+# HAPI reads workspace roots at startup. Its runner start command replaces
+# only this dedicated runner, keeping the Hub and detached sessions alive.
+$state = Get-LocalRunnerState
+$expected = @('runner', 'start-sync') + @(foreach ($path in $roots) { '--workspace-root'; $path })
+if (!$state -or ($state.startedWithArgv -join '|') -ne ($expected -join '|')) {
+    $flags = foreach ($path in $roots) { '--workspace-root "' + ($path -replace '\\$', '\.') + '"' }
+    Start-Process -FilePath $hapi -ArgumentList ('runner start ' + ($flags -join ' ')) `
+        -WorkingDirectory $workspace -WindowStyle Hidden `
         -RedirectStandardOutput "$logs\runner.log" -RedirectStandardError "$logs\runner-error.log"
 }
-for ($i = 0; $i -lt 50; $i++) {
-    if (Get-WorkbenchRunner) {
-        @{port=$port;token=$key} | ConvertTo-Json -Compress
+# The launcher can time out before its detached runner finishes restoring
+# sessions. Wait for the verified runner and its actual workspace list.
+for ($i = 0; $i -lt 80; $i++) {
+    $machine = Get-WorkbenchRunner
+    if ($machine) {
+        if ($project -and !$covered) {
+            [IO.File]::AppendAllText($folders, $project + [Environment]::NewLine)
+        }
+        @{port=$port;token=$key;machineId=$machine.id;roots=$roots} | ConvertTo-Json -Compress
         return
     }
-    if ($runner -and $runner.HasExited -and $runner.ExitCode -ne 0) { break }
     Start-Sleep -Milliseconds 500
 }
 throw 'Dedicated Runner is not ready'

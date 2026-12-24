@@ -41,7 +41,7 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
     /resource:logo.svg,logo.svg /resource:Workbench.css,Workbench.css `
     /resource:TaskClient.js,TaskClient.js /resource:Chat.js,Chat.js /resource:ChatImages.js,ChatImages.js `
     /resource:Workbench.js,Workbench.js `
-    Program.cs WindowFrame.cs Connection.cs ConnectionNotice.cs Workspace.cs HistoryImport.cs
+    Program.cs WindowFrame.cs Connection.cs ConnectionNotice.cs Workspace.cs ProjectFolder.cs HistoryImport.cs
 if ($LASTEXITCODE) { throw 'Compilation failed' }
 & "$env:NSISDIR\makensis.exe" /V2 /INPUTCHARSET UTF8 Setup.nsi
 if ($LASTEXITCODE) { throw 'Packaging failed' }

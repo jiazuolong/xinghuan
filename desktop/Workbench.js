@@ -1,5 +1,5 @@
 // Runs only in the verified, top-level HAPI document.
-function startWorkbench(css, logo) {
+function startWorkbench(css, logo, local) {
     if (!localStorage.getItem('hapi:newSession:agent')) localStorage.setItem('hapi:newSession:agent', 'codex')
     if (!localStorage.getItem('hapi-sidebar-width')) localStorage.setItem('hapi-sidebar-width', '304')
     if (!localStorage.getItem('hapi-session-header-metadata')) {
@@ -410,84 +410,54 @@ function startWorkbench(css, logo) {
 
     const isHome = () => /^\/sessions\/?$/.test(location.pathname)
 
-    async function newProject(openProject) {
-        const dialog = document.createElement('dialog')
-        dialog.className = 'xh-project'
-        dialog.setAttribute('aria-labelledby', 'xh-project-title')
-        dialog.innerHTML = `
-            <form>
-                <h2 id="xh-project-title">新建项目</h2>
-                <input name="projectName" aria-label="项目名称" placeholder="项目名称" autocomplete="off"
-                    spellcheck="false" required autofocus aria-describedby="xh-project-error">
-                <div class="xh-location">
-                    ${folder}
-                    <span>正在读取保存位置…</span>
-                    <select name="root" aria-label="保存位置" hidden></select>
-                </div>
-                <p id="xh-project-error" role="alert"></p>
-                <footer>
-                    <select name="provider" aria-label="项目代理"></select>
-                    <button type="button">取消</button>
-                    <button type="submit" disabled>创建</button>
-                </footer>
-            </form>`
-        const form = dialog.querySelector('form')
-        const { projectName, root, provider } = form.elements
-        const locationHint = form.querySelector('.xh-location span')
-        const error = form.querySelector('[role=alert]')
-        const [cancel, submit] = form.querySelectorAll('button')
-        for (const [key, { label }] of Object.entries(agents)) provider.add(new Option(label, key))
-        const selected = document.querySelector('.xh-agents [aria-pressed=true]')?.dataset.agent
-        if (selected) provider.value = selected
-        let roots = []
-        function update() {
-            submit.disabled = !roots[root.value] || !projectName.value.trim() || projectName.disabled
+    function projectButton(openProject) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.className = 'xh-new-project'
+        button.innerHTML = plus + '<span>新建项目</span>'
+        if (!local) {
+            button.onclick = () => history.pushState(null, '', '/browse')
+            return button
         }
-        form.oninput = () => {
-            if (roots.length) error.textContent = ''
-            update()
+
+        const label = button.querySelector('span')
+        const bridge = window.chrome.webview
+        button.setAttribute('aria-haspopup', 'dialog')
+        label.setAttribute('aria-live', 'polite')
+        let route, agent
+        button.onclick = () => {
+            route = location.pathname
+            agent = document.querySelector('.xh-agents [aria-pressed=true]')?.dataset.agent || 'codex'
+            button.disabled = true
+            bridge.postMessage('choose-project')
         }
-        dialog.onkeydown = event => event.stopPropagation()
-        dialog.oncancel = event => { if (cancel.disabled) event.preventDefault() }
-        cancel.onclick = () => dialog.close()
-        dialog.onclose = () => dialog.remove()
-        form.onsubmit = async event => {
-            event.preventDefault()
-            if (submit.disabled) return
-            const target = roots[root.value]
-            const agent = provider.value
-            projectName.disabled = root.disabled = provider.disabled = cancel.disabled = submit.disabled = true
-            submit.textContent = '创建中…'
-            error.textContent = ''
-            try {
-                const project = await client.createProject(target, projectName.value, agent, agents[agent].modes[0])
-                dialog.close()
-                openProject(project, agent)
-            } catch (failure) {
-                projectName.disabled = root.disabled = provider.disabled = cancel.disabled = false
-                submit.textContent = '创建'
-                error.textContent = errorText(failure)
-                update()
-                projectName.focus()
+        bridge.addEventListener('message', async ({ data }) => {
+            if (!button.disabled) return
+            if (data?.type === 'project-opening') {
+                label.textContent = '正在打开 ' + data.name + '…'
+                button.setAttribute('aria-busy', 'true')
+                return
             }
-        }
-        document.body.append(dialog)
-        dialog.showModal()
-        try {
-            roots = await client.projectRoots()
-            if (!dialog.open) return
-            if (!roots.length) throw new Error('没有可用的保存位置，请检查工作台连接和工作根目录。')
-            if (roots.length > 1) root.add(new Option('选择保存位置', ''))
-            for (const [i, item] of roots.entries())
-                root.add(new Option((item.host || item.machineId) + ' · ' + item.directory, i))
-            root.hidden = roots.length === 1
-            locationHint.hidden = !root.hidden
-            locationHint.textContent = '保存到 ' + roots[0].directory
-            update()
-        } catch (failure) {
-            locationHint.parentElement.hidden = true
-            error.textContent = errorText(failure)
-        }
+            try {
+                if (data === 'project-cancelled') return
+                if (data === 'project-failed') throw new Error('无法打开项目。请检查文件夹权限和本机工作台连接。')
+                if (data?.type !== 'project-folder') return
+                const project = await client.openLocalProject(data, agent, agents[agent].modes[0])
+                if (location.pathname === route) openProject(project, agent)
+            } catch (error) {
+                const notice = document.createElement('div')
+                notice.className = 'xh-project-error'
+                notice.setAttribute('role', 'alert')
+                notice.textContent = errorText(error)
+                document.body.append(notice)
+                setTimeout(() => notice.remove(), 6000)
+            } finally {
+                label.textContent = '新建项目'
+                button.removeAttribute('aria-busy')
+                button.disabled = false
+            }
+        })
+        return button
     }
 
     function setupSidebar() {
@@ -522,11 +492,7 @@ function startWorkbench(css, logo) {
         document.head.append(style)
         setupSidebar()
         const { home, init, continueRecord, openProject } = makeHome()
-        const create = document.createElement('button')
-        create.type = 'button'
-        create.className = 'xh-new-project'
-        create.innerHTML = plus + '新建项目'
-        create.onclick = () => newProject(openProject)
+        const create = projectButton(openProject)
         setupChat({ modeNames, levels, plus, shield, bars, chevron, client, continueRecord })
         setupChatImages(client)
         // The sidebar persists across the session list, chat and new-session routes.

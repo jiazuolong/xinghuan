@@ -4,6 +4,7 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -16,6 +17,7 @@ internal sealed class Workspace : Panel
     WebView2 view;
     string origin;
     bool busy;
+    bool choosing;
     public bool Ready { get; private set; }
     public bool CanToggleSidebar
     {
@@ -46,14 +48,52 @@ internal sealed class Workspace : Panel
             return reader.ReadToEnd();
     }
 
-    static string DesktopScript(string verifiedOrigin)
+    string DesktopScript(string verifiedOrigin)
     {
         var json = new JavaScriptSerializer();
         return "(() => { if (self !== top || location.origin !== " + json.Serialize(verifiedOrigin) + ") return;\n" +
             Resource("TaskClient.js") + "\n" + Resource("Chat.js") + "\n" + Resource("ChatImages.js") +
             "\n" + Resource("Workbench.js") +
             "\nstartWorkbench(" + json.Serialize(Resource("Workbench.css")) +
-            ", " + json.Serialize(Resource("logo.svg")) + "); })();";
+            ", " + json.Serialize(Resource("logo.svg")) + ", " + json.Serialize(local) + "); })();";
+    }
+
+    // Run the modal dialog outside the WebView2 event callback. The page can
+    // request the picker, but can never supply a path for the native connector.
+    async void ChooseProject(CoreWebView2 browser, Connection session)
+    {
+        try {
+            if (IsDisposed || view.CoreWebView2 != browser) return;
+            if (!Visible || !CanToggleSidebar) {
+                browser.PostWebMessageAsString("project-cancelled");
+                return;
+            }
+            var directory = ProjectFolder.Choose(FindForm().Handle);
+            if (directory == null) {
+                browser.PostWebMessageAsString("project-cancelled");
+                return;
+            }
+            var json = new JavaScriptSerializer();
+            browser.PostWebMessageAsJson(json.Serialize(new {
+                type = "project-opening", name = new DirectoryInfo(directory).Name
+            }));
+            if (!session.roots.Any(root => directory.Equals(root, StringComparison.OrdinalIgnoreCase) ||
+                directory.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))) {
+                var updated = await Connection.Open(script, true, directory);
+                if (updated.Origin != session.Origin || updated.machineId != session.machineId || updated.token != session.token)
+                    throw new InvalidDataException();
+                session.roots = updated.roots;
+            }
+            if (!IsDisposed && view.CoreWebView2 == browser && Ready)
+                browser.PostWebMessageAsJson(json.Serialize(new {
+                    type = "project-folder", directory, machineId = session.machineId
+                }));
+        } catch (Exception) {
+            if (!IsDisposed && view.CoreWebView2 == browser && Ready)
+                browser.PostWebMessageAsString("project-failed");
+        } finally {
+            choosing = false;
+        }
     }
 
     void Status(string title, string error = null)
@@ -108,7 +148,14 @@ internal sealed class Workspace : Panel
             origin = session.Origin;
             var browser = view.CoreWebView2;
             browser.Settings.AreHostObjectsAllowed = false;
-            browser.Settings.IsWebMessageEnabled = false;
+            browser.Settings.IsWebMessageEnabled = local;
+            if (local) browser.WebMessageReceived += (s, e) => {
+                if (choosing || !CanToggleSidebar || !Visible || view.CoreWebView2 != browser ||
+                    !e.Source.StartsWith(origin + "/", StringComparison.Ordinal) ||
+                    e.WebMessageAsJson != "\"choose-project\"") return;
+                choosing = true;
+                BeginInvoke(new Action(() => ChooseProject(browser, session)));
+            };
             browser.Settings.IsPasswordAutosaveEnabled = false;
             browser.Settings.IsGeneralAutofillEnabled = false;
             browser.Settings.IsStatusBarEnabled = false;

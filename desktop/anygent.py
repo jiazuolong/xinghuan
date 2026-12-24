@@ -207,7 +207,9 @@ def machine(db, hub):
     check(meta['happyCliVersion'] == '0.37.3' and Path(meta['happyHomeDir']) == hub,
           'Unexpected HAPI installation')
     roots = meta['workspaceRoots']
-    check(len(roots) == 1 and Path(roots[0]).is_dir(), 'Expected one workspace root')
+    # The Windows connector always puts the dedicated import location first.
+    check(roots and (os.name == 'nt' or len(roots) == 1) and Path(roots[0]).is_dir(),
+          'Expected a dedicated workspace root')
     return mid, meta, Path(roots[0]).resolve()
 
 
