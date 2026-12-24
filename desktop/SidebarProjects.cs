@@ -2,43 +2,60 @@ using Microsoft.Web.WebView2.Core;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Web.Script.Serialization;
 
 // WebView profiles are InPrivate. Persist only the sidebar preference, in a
 // host-selected file. A project key is opaque data, never a filesystem target.
 internal sealed class SidebarProjects
 {
-    readonly string file;
+    readonly string hiddenFile;
+    readonly string orderFile;
     readonly JavaScriptSerializer json = new JavaScriptSerializer();
 
     public SidebarProjects(bool local, string profile)
     {
-        file = Path.Combine(Program.Data, "Sidebar", local ? "Local.json" : "Remote-" + profile + ".json");
+        var name = local ? "Local.json" : "Remote-" + profile + ".json";
+        hiddenFile = Path.Combine(Program.Data, "Sidebar", name);
+        orderFile = Path.Combine(Program.Data, "Sidebar", "Order", name);
+    }
+
+    string[] Read(string path)
+    {
+        return File.Exists(path) ? json.Deserialize<string[]>(File.ReadAllText(path)) : new string[0];
+    }
+
+    void Save(string path, IEnumerable<string> keys)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, json.Serialize(keys));
+        if (File.Exists(path)) File.Replace(temp, path, null);
+        else File.Move(temp, path);
     }
 
     public void Handle(CoreWebView2 browser, string message)
     {
-        if (message.Length > 65536 || !message.StartsWith("[", StringComparison.Ordinal)) return;
+        if (message.Length > json.MaxJsonLength || !message.StartsWith("[", StringComparison.Ordinal)) return;
         try {
             var args = json.Deserialize<string[]>(message);
             if (args.Length == 0 || args[0] != "sidebar-projects") return;
-            var hidden = new HashSet<string>(File.Exists(file)
-                ? json.Deserialize<string[]>(File.ReadAllText(file)) : new string[0]);
+            var hidden = new HashSet<string>(Read(hiddenFile));
+            var order = Read(orderFile);
             string removed = null;
-            if (args.Length == 3 && !String.IsNullOrEmpty(args[2])) {
+            if (args.Length >= 4 && args[1] == "order") {
+                order = args.Skip(2).Distinct().ToArray();
+                Save(orderFile, order);
+            } else if (args.Length == 3 && !String.IsNullOrEmpty(args[2])) {
                 if (args[1] == "hide") {
                     if (!hidden.Add(args[2])) return;
                     removed = args[2];
                 } else if (args[1] == "show") {
                     if (!hidden.Remove(args[2])) return;
                 } else return;
-                Directory.CreateDirectory(Path.GetDirectoryName(file));
-                var temp = file + ".tmp";
-                File.WriteAllText(temp, json.Serialize(hidden));
-                if (File.Exists(file)) File.Replace(temp, file, null);
-                else File.Move(temp, file);
+                Save(hiddenFile, hidden);
             }
-            browser.PostWebMessageAsJson(json.Serialize(new { type = "sidebar-projects", hidden, removed }));
+            browser.PostWebMessageAsJson(json.Serialize(new { type = "sidebar-projects", hidden, order, removed }));
         } catch (Exception) {
             browser.PostWebMessageAsString("sidebar-failed");
         }

@@ -168,7 +168,7 @@ div[style*="--sidebar-w"]:has([data-testid="session-list-search"][data-expanded=
     word-break: keep-all;
     text-wrap: balance;
 }
-.session-list-scrollbar-left > .max-w-content { padding: 0 12px 14px 5px; gap: 3px; }
+.session-list-scrollbar-left > .max-w-content { padding: 0 12px 14px 5px; gap: 3px; reading-flow: flex-visual; }
 .session-list-scrollbar-left .text-center:has(> svg[width="44"]) {
     padding: 36px 14px;
     gap: 10px;
@@ -185,6 +185,41 @@ div[style*="--sidebar-w"]:has([data-testid="session-list-search"][data-expanded=
     color: var(--xh-quiet);
 }
 .session-list-scrollbar-left [role="button"][aria-haspopup="menu"] .font-semibold { font-size: .84rem; font-weight: 500; }
+.session-list-scrollbar-left [data-session-scroll-anchor] > [role="button"][aria-haspopup="menu"][title] { cursor: grab; }
+.xh-sorting-projects, .xh-sorting-projects * { cursor: grabbing !important; user-select: none; }
+.xh-dragging-project { opacity: .38; }
+.xh-project-chip, .xh-project-line {
+    position: fixed;
+    z-index: 1100;
+    pointer-events: none;
+}
+.xh-project-chip {
+    inset: 0 auto auto 0;
+    max-width: min(280px, 76vw);
+    padding: 7px 12px;
+    background: var(--xh-paper);
+    color: var(--app-fg);
+    border: 1px solid var(--xh-line);
+    border-radius: 10px;
+    box-shadow: var(--xh-shadow);
+    font-size: .84rem;
+    font-weight: 500;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+}
+.xh-project-chip svg { display: inline; width: 17px; height: 17px; margin-right: 7px; vertical-align: -3px; color: var(--xh-quiet); }
+.xh-project-line { height: 2px; border-radius: 2px; background: var(--xh-blue); }
+.xh-project-line::before {
+    content: "";
+    position: absolute;
+    top: -2px;
+    left: -2px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: inherit;
+}
 /* Removed folders are still discoverable by an explicit session search. */
 div[style*="--sidebar-w"]:not(:has([data-testid="session-list-search"] :is(input:not(:placeholder-shown), [data-toolbar-chrome][data-search-scope]))) [data-xh-removed] {
     display: none;

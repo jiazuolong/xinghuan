@@ -5,6 +5,26 @@ const { runInNewContext } = require('node:vm')
 
 const source = readFileSync(require.resolve('../desktop/SidebarProjects.js'), 'utf8')
 const key = runInNewContext(source + '\nsidebarKey')
+const reorder = runInNewContext(source + '\nreorderProjects')
+
+test('a first drag can move a whole project to either end without modifying the source', () => {
+    const visible = ['A', 'B', 'C']
+    assert.deepEqual([...reorder([], visible, 0, 2)], ['B', 'C', 'A'])
+    assert.deepEqual([...reorder([], visible, 2, 0)], ['C', 'A', 'B'])
+    assert.deepEqual(visible, ['A', 'B', 'C'])
+})
+
+test('dragging a filtered list keeps hidden projects in their saved slots', () => {
+    const saved = ['A', 'B', 'C', 'D', 'E']
+    assert.deepEqual([...reorder(saved, ['B', 'D'], 1, 0)], ['A', 'D', 'C', 'B', 'E'])
+    assert.deepEqual(saved, ['A', 'B', 'C', 'D', 'E'])
+})
+
+test('a new project can be moved from the top without losing a removed project', () => {
+    const moved = reorder(['A', 'B', 'C'], ['new', 'A', 'C'], 0, 1)
+    assert.deepEqual([...moved], ['A', 'new', 'B', 'C'])
+    assert.deepEqual([...reorder(moved, ['A', 'new', 'B', 'C'], 2, 3)], ['A', 'new', 'C', 'B'])
+})
 
 test('Windows projects use the whole directory regardless of case or trailing separator', () => {
     const project = key('', 'D:\\工作\\Demo')
@@ -35,7 +55,7 @@ test('reopening a removed folder restores only its sidebar entry', () => {
         MutationObserver: class {}
     })
     const hidden = [key('', 'D:/docs'), key('', 'D:/other')]
-    receive({ data: { type: 'sidebar-projects', hidden } })
+    receive({ data: { type: 'sidebar-projects', hidden, order: [] } })
     sidebar.restore({ machineId: 'local', directory: 'D:/archive/docs' })
     sidebar.restore({ machineId: 'local', directory: 'd:/DOCS/' })
     assert.deepEqual(requests, [['sidebar-projects'], ['sidebar-projects', 'show', hidden[0]]])

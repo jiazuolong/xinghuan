@@ -7,11 +7,24 @@ function sidebarKey(machine, directory) {
     return JSON.stringify([machine, path])
 }
 
+// Only change the visible slots. Projects hidden by a filter keep their place.
+function reorderProjects(saved, visible, from, to) {
+    const known = new Set(saved)
+    const all = [...visible.filter(key => !known.has(key)), ...saved]
+    const slots = new Set(visible)
+    const sorted = visible.slice()
+    sorted.splice(to, 0, ...sorted.splice(from, 1))
+    let i = 0
+    return all.map(key => slots.has(key) ? sorted[i++] : key)
+}
+
 function setupSidebarProjects(local, icon) {
     const bridge = window.chrome.webview
     const header = '.session-list-scrollbar-left [data-session-scroll-anchor] > [role="button"][aria-haspopup="menu"][title]'
-    const folderMinus = 'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z M9 13.5h6'
-    let hidden = new Set(), rail, notice
+    const folder = 'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z'
+    const folderMinus = folder + ' M9 13.5h6'
+    const projects = new Map()
+    let hidden = new Set(), order = [], ranks = new Map(), rail, notice, undoKey
 
     // In a remote workspace HAPI shows the machine either above the list
     // or alongside each folder when several machines share the view.
@@ -32,6 +45,7 @@ function setupSidebarProjects(local, icon) {
 
     function showNotice(text, undo) {
         notice?.remove()
+        undoKey = undo
         const toast = document.createElement('div')
         toast.className = 'xh-project-notice'
         toast.setAttribute('role', 'status')
@@ -50,21 +64,23 @@ function setupSidebarProjects(local, icon) {
 
     function update() {
         if (!rail) return
-        let machineFor
+        const machineFor = machineLookup()
+        projects.clear()
         for (const row of rail.querySelectorAll(header)) {
             if (row.title === 'Other') continue
             const group = row.parentElement
-            const menu = row.nextElementSibling
-            const open = menu?.matches('[role=menu]')
-            if (!open && !hidden.size && !group.hasAttribute('data-xh-removed')) continue
-            machineFor ??= machineLookup()
             const key = sidebarKey(machineFor(row), row.title)
+            projects.set(row, key)
+            // Keep React's DOM intact. New folders precede the saved order.
+            const rank = String(ranks.get(key) ?? '')
+            if (group.style.order !== rank) group.style.order = rank
             const removed = hidden.has(key)
             group.toggleAttribute('data-xh-removed', removed)
 
             // Extend the actual folder menu so HAPI retains positioning, copy,
             // new session, archive, keyboard navigation and dismissal.
-            if (!open || menu.querySelector('.xh-remove-project')) continue
+            const menu = row.nextElementSibling
+            if (!menu?.matches('[role=menu]') || menu.querySelector('.xh-remove-project')) continue
             const button = document.createElement('button')
             button.type = 'button'
             button.setAttribute('role', 'menuitem')
@@ -78,6 +94,19 @@ function setupSidebarProjects(local, icon) {
             menu.append(button)
         }
     }
+
+    document.addEventListener('pointerdown', event => {
+        if (!event.isPrimary || event.button !== 0 || event.pointerType === 'touch' || event.target.closest('button')) return
+        const row = event.target.closest(header)
+        if (!projects.has(row)) return
+        const rows = [...projects.keys()].filter(item => item.getClientRects().length)
+            .sort((a, b) => a.parentElement.style.order - b.parentElement.style.order)
+        if (rows.length < 2) return
+        const keys = rows.map(item => projects.get(item))
+        trackProjectDrag(event, rows, rows.indexOf(row), icon(folder), (from, to) => {
+            bridge.postMessage(['sidebar-projects', 'order', ...reorderProjects(order, keys, from, to)])
+        })
+    })
 
     // A search field blur collapses the toolbar and moves the row before
     // Windows dispatches contextmenu. Keep it still for the right click.
@@ -97,9 +126,11 @@ function setupSidebarProjects(local, icon) {
         if (data === 'sidebar-failed') return showNotice('未能保存侧栏设置，请重试。')
         if (data?.type !== 'sidebar-projects') return
         hidden = new Set(data.hidden)
+        order = data.order
+        ranks = new Map(order.map((key, i) => [key, i + 1]))
         update()
-        notice?.remove()
         if (data.removed) showNotice('已从侧栏移除，文件夹和会话已保留', data.removed)
+        else if (!hidden.has(undoKey)) notice?.remove()
     })
     bridge.postMessage(['sidebar-projects'])
 
@@ -108,4 +139,101 @@ function setupSidebarProjects(local, icon) {
         if (hidden.has(key)) bridge.postMessage(['sidebar-projects', 'show', key])
     }
     return { mount, restore }
+}
+
+// Pointer capture keeps the gesture inside WebView2. Do not start an OS file
+// drag or move React-owned rows while the user is still choosing a position.
+function trackProjectDrag(start, rows, from, icon, commit) {
+    const row = rows[from]
+    const list = row.closest('.session-list-scrollbar-left')
+    const events = new AbortController()
+    const options = { signal: events.signal, capture: true }
+    let chip, line, frame, point = start
+
+    function position(box) {
+        const { clientX: x, clientY: y } = point
+        chip.style.transform = 'translate(' + (x + 12) + 'px,' + (y + 10) + 'px)'
+        if (x < box.left || x > box.right || y < box.top || y > box.bottom) {
+            line.hidden = true
+            return from
+        }
+        // Use the folder header for the hit test, but draw the line between
+        // whole groups so it never splits an expanded project's conversations.
+        let gap = rows.findIndex((item, index) => {
+            const rect = item.getBoundingClientRect()
+            return y < rect.top + rect.height / 2 + (index < from ? 3 : -3)
+        })
+        if (gap < 0) gap = rows.length
+        const to = gap > from ? gap - 1 : gap
+        line.hidden = to === from
+        if (line.hidden) return from
+        const next = rows[gap]
+        const edge = (next ?? rows.at(-1)).parentElement.getBoundingClientRect()
+        line.style.left = edge.left + 6 + 'px'
+        line.style.width = edge.width - 12 + 'px'
+        line.style.top = Math.max(box.top + 2, Math.min(box.bottom - 3, next ? edge.top : edge.bottom)) + 'px'
+        return to
+    }
+
+    function draw() {
+        frame = null
+        if (!list.isConnected || rows.some(item => !item.isConnected)) return cancel()
+        const box = list.getBoundingClientRect()
+        const { clientX: x, clientY: y } = point
+        if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) {
+            const offset = Math.max(0, y - box.bottom + 36) - Math.max(0, box.top + 36 - y)
+            if (offset) {
+                const top = list.scrollTop
+                list.scrollTop += offset / 3
+                if (list.scrollTop !== top) frame = requestAnimationFrame(draw)
+            }
+        }
+        position(box)
+    }
+
+    function cancel() {
+        events.abort()
+        cancelAnimationFrame(frame)
+        row.parentElement?.classList.remove('xh-dragging-project')
+        list.classList.remove('xh-sorting-projects')
+        chip?.remove()
+        line?.remove()
+    }
+
+    window.addEventListener('pointermove', event => {
+        if (event.pointerId !== start.pointerId) return
+        point = event
+        if (chip) {
+            if (!frame) frame = requestAnimationFrame(draw)
+            return
+        }
+        if (Math.abs(event.clientY - start.clientY) < 5) return
+        list.setPointerCapture(start.pointerId)
+        list.addEventListener('lostpointercapture', cancel, { signal: events.signal })
+        list.addEventListener('scroll', () => {
+            if (!frame) frame = requestAnimationFrame(draw)
+        }, { signal: events.signal })
+        list.classList.add('xh-sorting-projects')
+        row.parentElement.classList.add('xh-dragging-project')
+        chip = document.createElement('div')
+        chip.className = 'xh-project-chip'
+        chip.innerHTML = icon
+        chip.append(row.querySelector('.font-semibold').textContent)
+        line = document.createElement('div')
+        line.className = 'xh-project-line'
+        document.body.append(chip, line)
+        draw()
+    }, options)
+    window.addEventListener('pointerup', event => {
+        if (event.pointerId !== start.pointerId) return
+        point = event
+        const to = chip && row.isConnected ? position(list.getBoundingClientRect()) : from
+        cancel()
+        if (from !== to) commit(from, to)
+    }, options)
+    window.addEventListener('pointercancel', cancel, options)
+    window.addEventListener('blur', cancel, { signal: events.signal })
+    window.addEventListener('keydown', event => {
+        if (event.key === 'Escape') cancel()
+    }, options)
 }
