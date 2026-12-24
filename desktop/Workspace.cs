@@ -53,7 +53,7 @@ internal sealed class Workspace : Panel
         var json = new JavaScriptSerializer();
         return "(() => { if (self !== top || location.origin !== " + json.Serialize(verifiedOrigin) + ") return;\n" +
             Resource("TaskClient.js") + "\n" + Resource("Chat.js") + "\n" + Resource("ChatImages.js") +
-            "\n" + Resource("Workbench.js") +
+            "\n" + Resource("SidebarProjects.js") + "\n" + Resource("Workbench.js") +
             "\nstartWorkbench(" + json.Serialize(Resource("Workbench.css")) +
             ", " + json.Serialize(Resource("logo.svg")) + ", " + json.Serialize(local) + "); })();";
     }
@@ -148,11 +148,16 @@ internal sealed class Workspace : Panel
             origin = session.Origin;
             var browser = view.CoreWebView2;
             browser.Settings.AreHostObjectsAllowed = false;
-            browser.Settings.IsWebMessageEnabled = local;
-            if (local) browser.WebMessageReceived += (s, e) => {
-                if (choosing || !CanToggleSidebar || !Visible || view.CoreWebView2 != browser ||
-                    !e.Source.StartsWith(origin + "/", StringComparison.Ordinal) ||
-                    e.WebMessageAsJson != "\"choose-project\"") return;
+            var projects = new SidebarProjects(local, Name);
+            browser.Settings.IsWebMessageEnabled = true;
+            browser.WebMessageReceived += (s, e) => {
+                if (IsDisposed || view.CoreWebView2 != browser ||
+                    !e.Source.StartsWith(origin + "/", StringComparison.Ordinal)) return;
+                if (e.WebMessageAsJson != "\"choose-project\"") {
+                    projects.Handle(browser, e.WebMessageAsJson);
+                    return;
+                }
+                if (!local || choosing || !CanToggleSidebar || !Visible) return;
                 choosing = true;
                 BeginInvoke(new Action(() => ChooseProject(browser, session)));
             };

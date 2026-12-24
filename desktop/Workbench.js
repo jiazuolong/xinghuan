@@ -40,6 +40,8 @@ function startWorkbench(css, logo, local) {
     const bars = icon('M5 18v-3m5 3v-7m5 7V7m5 11V4')
     const errorText = error => error instanceof TypeError ? '连接中断，请检查工作台后重试。' : error.message
 
+    const sidebarProjects = setupSidebarProjects(local, icon)
+
     function makeHome() {
         const home = document.createElement('main')
         home.className = 'xh-home'
@@ -368,6 +370,7 @@ function startWorkbench(css, logo, local) {
                 prefix = ''
                 const destination = '/sessions/' + encodeURIComponent(current.id)
                 lastProject = projects[project.value]
+                sidebarProjects.restore(lastProject)
                 if (agents[agent]) preferences.set(agent, { machineId: lastProject.machineId, ...settings })
                 input.value = ''
                 files.length = 0
@@ -396,6 +399,7 @@ function startWorkbench(css, logo, local) {
             history.pushState(null, '', '/sessions')
         }
         function openProject(project, selectedAgent) {
+            sidebarProjects.restore(project)
             // Keep an unsent draft attached to its original project.
             if (!input.value && !files.length && !home.inert) {
                 lastProject = project
@@ -433,6 +437,7 @@ function startWorkbench(css, logo, local) {
         }
         bridge.addEventListener('message', async ({ data }) => {
             if (!button.disabled) return
+            if (data === 'sidebar-failed' || data?.type === 'sidebar-projects') return
             if (data?.type === 'project-opening') {
                 label.textContent = '正在打开 ' + data.name + '…'
                 button.setAttribute('aria-busy', 'true')
@@ -501,6 +506,7 @@ function startWorkbench(css, logo, local) {
             const rail = document.querySelector('div[style*="--sidebar-w"]')
             if (!rail) return
             if (create.parentElement !== rail) rail.prepend(create)
+            sidebarProjects.mount(rail)
             if (!isHome()) return pending.disconnect()
             const pane = rail.parentElement.querySelector(':scope > .relative.hidden')
             if (!pane) return

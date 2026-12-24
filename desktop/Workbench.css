@@ -185,6 +185,18 @@ div[style*="--sidebar-w"]:has([data-testid="session-list-search"][data-expanded=
     color: var(--xh-quiet);
 }
 .session-list-scrollbar-left [role="button"][aria-haspopup="menu"] .font-semibold { font-size: .84rem; font-weight: 500; }
+/* Removed folders are still discoverable by an explicit session search. */
+div[style*="--sidebar-w"]:not(:has([data-testid="session-list-search"] :is(input:not(:placeholder-shown), [data-toolbar-chrome][data-search-scope]))) [data-xh-removed] {
+    display: none;
+}
+.xh-remove-project svg { width: 18px; height: 18px; color: var(--app-hint); }
+.xh-remove-project { margin-top: 5px; position: relative; }
+.xh-remove-project::before {
+    content: "";
+    position: absolute;
+    inset: -3px 6px auto;
+    border-top: 1px solid var(--xh-line);
+}
 .session-list-row { border-radius: 9px; }
 .session-list-row:hover { background: var(--app-subtle-bg); }
 .session-list-row:has(> .session-list-item[aria-current="page"]) { background: var(--xh-selected); }
@@ -222,7 +234,7 @@ div[style*="--sidebar-w"]:has([data-testid="session-list-search"][data-expanded=
     .xh-new-project[aria-busy] svg { animation: xh-opening .8s linear infinite; }
 }
 @keyframes xh-opening { to { transform: rotate(360deg); } }
-.xh-project-error {
+.xh-project-error, .xh-project-notice {
     position: fixed;
     z-index: 1000;
     bottom: 28px;
@@ -237,6 +249,8 @@ div[style*="--sidebar-w"]:has([data-testid="session-list-search"][data-expanded=
     box-shadow: var(--xh-shadow);
     font-size: .875rem;
 }
+.xh-project-notice { display: flex; align-items: center; gap: 18px; }
+.xh-project-notice button { color: var(--xh-blue); font-weight: 500; flex: none; }
 
 /* The empty desktop index occupies the entire detail pane. */
 .xh-home {
