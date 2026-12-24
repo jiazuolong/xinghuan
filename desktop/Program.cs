@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("星环")]
 [assembly: AssemblyProduct("星环")]
-[assembly: AssemblyVersion("1.9.3.0")]
+[assembly: AssemblyVersion("1.9.4.0")]
 
 internal sealed class Program : WindowsFormsApplicationBase
 {
@@ -45,8 +45,11 @@ internal sealed partial class Workbench : Form
     internal static Bitmap Logo(int size)
     {
         var resource = Dark ? "WorkbenchDark.ico" : "Workbench.ico";
+        // ICO encodes 256 as 0. Framework compares the raw byte and reserves
+        // a request of 0 for the system default, so 1 selects the 256px frame.
+        int frame = size == 256 ? 1 : size;
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource))
-        using (var icon = new Icon(stream, size, size))
+        using (var icon = new Icon(stream, frame, frame))
         // .NET Framework treats PNG icon frames as raw pixels unless decoded by Windows.
         using (var decoded = Icon.FromHandle(icon.Handle)) return decoded.ToBitmap();
     }
