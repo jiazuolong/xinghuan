@@ -43,9 +43,9 @@ $settings = Join-Path $env:HAPI_HOME 'settings.json'
 if (!(Test-Path -LiteralPath $settings)) {
     [IO.File]::WriteAllText($settings, '{"peerSpawnDefaults":{"agent":"codex","permissionMode":"default"}}')
 }
-# An optional local-only login connector runs before opening the Hub.
+# Adding a project can replace the Runner. It needs the same agent environment as startup.
 $login = Join-Path $root 'Sync-Login.ps1'
-if (!$project -and (Test-Path -LiteralPath $login -PathType Leaf)) {
+if (Test-Path -LiteralPath $login -PathType Leaf) {
     try { & $login 6>$null | Out-Null } catch { exit 4 }
 }
 
