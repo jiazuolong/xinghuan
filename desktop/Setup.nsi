@@ -9,10 +9,10 @@ OutFile "..\outputs\Xinghuan-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\HapiWorkbench"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-VIProductVersion "1.13.4.0"
+VIProductVersion "1.14.0.0"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "FileDescription" "${APP} 安装程序"
-VIAddVersionKey "FileVersion" "1.13.4"
+VIAddVersionKey "FileVersion" "1.14.0"
 VIAddVersionKey "LegalCopyright" "星环 contributors"
 !define MUI_ICON "Workbench.ico"
 !define MUI_UNICON "Workbench.ico"
@@ -56,7 +56,7 @@ Section
     CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\HapiWorkbench.exe"
     WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "${APP}"
     WriteRegStr HKCU "${UNINSTALL}" "DisplayIcon" "$INSTDIR\HapiWorkbench.exe"
-    WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "1.13.4"
+    WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "1.14.0"
     WriteRegStr HKCU "${UNINSTALL}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
     WriteRegDWORD HKCU "${UNINSTALL}" "NoModify" 1
     WriteRegDWORD HKCU "${UNINSTALL}" "NoRepair" 1

@@ -42,16 +42,17 @@ internal sealed class SidebarProjects
             if (args.Length == 0 || args[0] != "sidebar-projects") return;
             var hidden = new HashSet<string>(Read(hiddenFile));
             var order = Read(orderFile);
-            string removed = null;
+            string[] removed = null;
             if (args.Length >= 4 && args[1] == "order") {
                 order = args.Skip(2).Distinct().ToArray();
                 Save(orderFile, order);
-            } else if (args.Length == 3 && !String.IsNullOrEmpty(args[2])) {
+            } else if (args.Length >= 3) {
+                var keys = args.Skip(2).Where(key => !String.IsNullOrEmpty(key));
                 if (args[1] == "hide") {
-                    if (!hidden.Add(args[2])) return;
-                    removed = args[2];
+                    removed = keys.Where(hidden.Add).ToArray();
+                    if (removed.Length == 0) return;
                 } else if (args[1] == "show") {
-                    if (!hidden.Remove(args[2])) return;
+                    hidden.ExceptWith(keys);
                 } else return;
                 Save(hiddenFile, hidden);
             }

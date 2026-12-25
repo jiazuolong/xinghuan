@@ -4,6 +4,63 @@ const { readFileSync } = require('node:fs')
 const { runInNewContext } = require('node:vm')
 
 const source = readFileSync(require.resolve('../desktop/TaskClient.js'), 'utf8')
+const { conversationTurns, continuationText, isAnygentRecord } = runInNewContext(
+    source + '\n;({ conversationTurns, continuationText, isAnygentRecord })')
+
+test('agent handoff includes visible text but excludes queued tasks, tools, reasoning and transcript echoes', () => {
+    const output = data => ({ role: 'agent', content: { type: 'output', data } })
+    const rows = [
+        { content: { t: 'plain', c: { role: 'user', content: 'question' } } },
+        { content: { message: output({ type: 'message', message: 'Codex' }) } },
+        { content: output({ type: 'assistant', message: { content: [
+            { type: 'thinking', thinking: 'hidden' }, { type: 'text', text: 'Claude' },
+            { type: 'tool_use', input: 'hidden' }
+        ] } }) },
+        { content: output({ type: 'agy_message', content: 'Antigravity\n[Message] timestamp=123' }) },
+        { content: output({ type: 'message', message: 'hidden', isSidechain: true }) },
+        { content: output({ type: 'tool-call', message: 'hidden' }) },
+        { content: { role: 'user', content: 'queued', meta: {} }, invokedAt: null },
+        { content: { role: 'user', content: 'echo', meta: { isTranscriptEcho: true } } }
+    ]
+    assert.deepEqual(JSON.parse(JSON.stringify(conversationTurns(rows))), [
+        ['user', 'question'], ['agent', 'Codex'], ['agent', 'Claude'], ['agent', 'Antigravity']
+    ])
+})
+
+test('repeated switches flatten excerpts and keep only the most recent 60 messages', () => {
+    const original = Array.from({ length: 60 }, (_, i) => ['user', 'message ' + i])
+    original[59] = ['agent', 'Use `code`\nnext line']
+    const text = continuationText(original, 'follow-up')
+    const rows = [{ localId: 'xh-switch-demo', content: { role: 'user', content: { type: 'text', text } } }]
+    const next = conversationTurns(rows)
+    assert.equal(next.length, 60)
+    assert.equal(next[0][1], 'message 1')
+    assert.equal(next[58][1], original[59][1])
+    assert.equal(next[59][1], 'follow-up')
+    assert.equal(continuationText(next, 'again').match(/星环对话摘录/g).length, 1)
+    assert.equal(continuationText([], 'fresh'), 'fresh')
+})
+
+test('history reaches the previous question across pages of tool output', async () => {
+    const path = '/sessions/old/messages?limit=60'
+    const { client, requests } = fixture({
+        [path]: {
+            messages: [{ content: { role: 'agent', content: { data: { type: 'message', message: 'answer' } } } }],
+            page: { hasMore: true, nextBeforeAt: 10, nextBeforeSeq: 5 }
+        },
+        [path + '&beforeAt=10&beforeSeq=5']: { messages: [{ content: { role: 'user', content: 'question' } }] }
+    })
+    const turns = await client.historyTurns('old')
+    assert.deepEqual(Array.from(turns, pair => pair[1]), ['question', 'answer'])
+    assert.equal(requests.length, 2)
+})
+
+test('renaming an imported text record keeps its history action', () => {
+    const metadata = { name: 'Renamed', path: '/workspace/Anygent/demo', lifecycleState: 'imported' }
+    assert.ok(isAnygentRecord({ active: false, metadata }))
+    assert.ok(!isAnygentRecord({ metadata: { ...metadata, codexSessionId: 'native' } }))
+    assert.ok(!isAnygentRecord({ metadata: { ...metadata, lifecycleState: 'closed' } }))
+})
 
 test('history transfer uses only prior visible turns in chronological order', async () => {
     const messages = [
@@ -39,7 +96,7 @@ function fixture(routes = {}) {
             const path = parsed.pathname.slice('/api'.length) + parsed.search
             if (path === '/auth') return Response.json({ token: 'fixture' })
             requests.push([path, options.body && JSON.parse(options.body)])
-            if (typeof routes[path] === 'function') return routes[path]()
+            if (typeof routes[path] === 'function') return routes[path](options)
             return Response.json(routes[path] ?? { ok: true })
         }
     })
@@ -49,6 +106,40 @@ function fixture(routes = {}) {
 const localFolder = { machineId: 'desktop', directory: 'D:\\设计 项目\\春日 [A] & #1' }
 const localCheck = '/machines/desktop/paths/exists'
 const recent = '/sessions?order=updatedAt'
+
+test('a shared Codex session reads its own catalog, switching agents reads the target machine catalog', async () => {
+    const current = { id: 'shared', active: true, metadata: { flavor: 'codex', capabilities: { concurrentClients: true } } }
+    const { client, requests } = fixture({
+        '/sessions/shared/codex-models': { models: [{ id: 'one' }] },
+        '/machines/m/agent-availability': { agents: [{ agent: 'agy', available: true }] },
+        '/machines/m/agy-models': { availableModels: [{ modelId: 'two' }] }
+    })
+    assert.equal((await client.models('m', 'codex', 'Codex', current))[0].id, 'one')
+    assert.equal((await client.models('m', 'agy', 'Antigravity', current))[0].id, 'two')
+    assert.deepEqual(requests.map(([path]) => path), [
+        '/sessions/shared/codex-models', '/machines/m/agent-availability', '/machines/m/agy-models'
+    ])
+})
+
+test('a continuation groups the new session with its source and renames only the child', async () => {
+    const { directory } = localFolder
+    const { client, requests } = fixture({
+        [localCheck]: { exists: { [directory]: true } },
+        '/machines/desktop/spawn': { type: 'success', sessionId: 'child' },
+        '/sessions/child': options => {
+            assert.equal(options.method, 'PATCH')
+            return Response.json({ ok: true })
+        }
+    })
+    const settings = { parentSessionId: 'source', model: 'next', permissionMode: 'request-review' }
+    const id = await client.spawn(localFolder, 'agy', settings)
+    await client.nameSession(id, 'Project')
+    assert.deepEqual(requests, [
+        [localCheck, { paths: [directory] }],
+        ['/machines/desktop/spawn', { directory, agent: 'agy', sessionType: 'simple', ...settings }],
+        ['/sessions/child', { name: 'Project', titleLocked: true }]
+    ])
+})
 
 test('the chosen Windows folder itself becomes the project, without a child directory or message', async () => {
     const { directory } = localFolder
@@ -238,5 +329,24 @@ test('Codex uses its own reasoning endpoint and does not send effort with model'
     assert.deepEqual(requests, [
         ['/sessions/s/model', { model: 'new' }],
         ['/sessions/s/model-reasoning-effort', { modelReasoningEffort: 'low' }]
+    ])
+})
+
+test('switching a model reuses the session and preserves compatible effort and permissions', async () => {
+    const { client, requests } = fixture()
+    const session = { id: 's', active: true, metadata: { flavor: 'claude' }, effort: 'high', permissionMode: 'plan' }
+    await client.changeModel(session, { id: 'next', supportedReasoningEfforts: ['low', 'high'] })
+    await assert.rejects(client.changeModel({ ...session, active: false }, { id: 'x' }), /重新连接/)
+    assert.deepEqual(requests, [['/sessions/s/model', { model: 'next', effort: 'high' }]])
+})
+
+test('Codex restores incompatible reasoning effort when the model change is rejected', async () => {
+    const { client, requests } = fixture({ '/sessions/c/model': () => Response.json({}, { status: 409 }) })
+    const session = { id: 'c', active: true, metadata: { flavor: 'codex' }, modelReasoningEffort: 'high' }
+    await assert.rejects(client.changeModel(session, { id: 'next', supportedReasoningEfforts: ['low'] }), /模型切换失败/)
+    assert.deepEqual(requests, [
+        ['/sessions/c/model-reasoning-effort', { modelReasoningEffort: null }],
+        ['/sessions/c/model', { model: 'next' }],
+        ['/sessions/c/model-reasoning-effort', { modelReasoningEffort: 'high' }]
     ])
 })

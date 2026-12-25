@@ -53,7 +53,7 @@ internal sealed class Workspace : Panel
         var json = new JavaScriptSerializer();
         return "(() => { if (self !== top || location.origin !== " + json.Serialize(verifiedOrigin) + ") return;\n" +
             Resource("TaskClient.js") + "\n" + Resource("Chat.js") + "\n" + Resource("ChatImages.js") +
-            "\n" + Resource("SidebarProjects.js") + "\n" + Resource("Workbench.js") +
+            "\n" + Resource("SessionSwitch.js") + "\n" + Resource("SidebarProjects.js") + "\n" + Resource("Workbench.js") +
             "\nstartWorkbench(" + json.Serialize(Resource("Workbench.css")) +
             ", " + json.Serialize(Resource("logo.svg")) + ", " + json.Serialize(local) + "); })();";
     }

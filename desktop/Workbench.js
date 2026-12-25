@@ -43,6 +43,7 @@ function startWorkbench(css, logo, local) {
     const sidebarProjects = setupSidebarProjects(local, icon)
 
     function makeHome() {
+        const switchHint = '在首页切换代理会新建空白会话。要接着聊，请在原会话中点「切换模型 / 代理」。'
         const home = document.createElement('main')
         home.className = 'xh-home'
         // Static markup only. Project, model and session names are set with Option.
@@ -242,7 +243,7 @@ function startWorkbench(css, logo, local) {
                 if (!agents[agent]) {
                     model.replaceChildren(new Option('沿用会话设置', ''))
                     permission.replaceChildren(new Option('原权限', ''))
-                    status.textContent = '当前会话沿用原代理。切换代理将新建会话。'
+                    status.textContent = switchHint
                 } else {
                     status.textContent = '正在读取 ' + agents[agent].label + ' 模型…'
                     const models = await client.models(target.machineId, agent, agents[agent].label)
@@ -251,7 +252,7 @@ function startWorkbench(css, logo, local) {
                     fillModels(target)
                     status.textContent = record ? '将在新会话中向 ' + agents[agent].label +
                         ' 发送最近 60 条历史消息中的最多 12000 字。选择新建会话可取消。' :
-                        current ? '切换代理将新建会话。' :
+                        current ? switchHint :
                         agent === 'claude' ? 'Claude Code 使用独立登录。首次使用请在运行机器上执行 claude auth login。' : ''
                 }
                 ready = true
@@ -541,7 +542,8 @@ function startWorkbench(css, logo, local) {
         setupSidebar()
         const { home, init, continueRecord, prepareProject, openProject } = makeHome()
         const create = projectButton(prepareProject, openProject)
-        setupChat({ modeNames, levels, plus, shield, bars, chevron, client, continueRecord })
+        setupChat({ agents, icon, modeNames, levels, plus, shield, bars, chevron, client, continueRecord })
+        setupConversationHistory()
         setupChatImages(client)
         // The sidebar persists across the session list, chat and new-session routes.
         const pending = new MutationObserver(mount)

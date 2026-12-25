@@ -15,7 +15,7 @@ function chatTaskStatus(label, activity) {
 
 // Adapt HAPI 0.37.3's own composer. Its editor, buttons, menus and handlers
 // stay mounted, including while switching models or waiting for approval.
-function setupChat({ modeNames, levels, plus, shield, bars, chevron, client, continueRecord }) {
+function setupChat({ agents, icon, modeNames, levels, plus, shield, bars, chevron, client, continueRecord }) {
     const toolbar = '[data-testid="composer-toolbar-items"]'
     const effortNames = { ...levels, default: '默认', '默认强度': '默认', 'default effort': '默认' }
     const permissionNames = {
@@ -45,6 +45,43 @@ function setupChat({ modeNames, levels, plus, shield, bars, chevron, client, con
         bar.insertBefore(more, permission?.nextSibling ?? bar.firstChild)
     }
 
+    // Keep the native rename dialog, title lock and draft transfer on reopen.
+    const header = '.max-w-content:has(> .min-w-0 > .truncate.font-semibold)'
+    function headerAction(labels) {
+        const trigger = document.querySelector(header + ' > button[aria-haspopup="menu"]')
+        if (!trigger) return
+        const route = location.pathname
+        if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click()
+        requestAnimationFrame(() => {
+            if (!trigger.isConnected || location.pathname !== route) return
+            const menu = document.getElementById(trigger.getAttribute('aria-controls'))
+            const action = [...menu?.querySelectorAll('button[role="menuitem"]') ?? []]
+                .find(item => labels.includes(item.textContent.trim()))
+            if (action && action.getAttribute('aria-disabled') !== 'true') action.click()
+        })
+    }
+    function decorateHeader() {
+        const title = document.querySelector(header + ' > .min-w-0 > .truncate.font-semibold')
+        if (!title || title.parentElement.querySelector('.xh-rename')) return
+        const rename = document.createElement('button')
+        rename.type = 'button'
+        rename.className = 'xh-rename'
+        rename.title = '重命名会话'
+        rename.setAttribute('aria-label', rename.title)
+        rename.innerHTML = icon('M14 5l5 5M3 21l5-1L21 7l-5-5L3 15z')
+        rename.onclick = () => headerAction(['重命名', 'Rename'])
+        title.ondblclick = rename.onclick
+        title.after(rename)
+        const switcher = document.createElement('button')
+        switcher.type = 'button'
+        switcher.className = 'xh-switch'
+        switcher.title = '切换模型 / 代理'
+        switcher.setAttribute('aria-haspopup', 'dialog')
+        switcher.innerHTML = icon('M3 7h17l-4-4M21 17H4l4 4') + '切换模型 / 代理'
+        switcher.onclick = () => openSessionSwitch(client, agents)
+        title.parentElement.after(switcher)
+    }
+
     // Offline sessions have no model controls until reopened. Use the header
     // action so HAPI can transfer the draft if the session ID changes.
     function addReopen(bar) {
@@ -61,19 +98,7 @@ function setupChat({ modeNames, levels, plus, shield, bars, chevron, client, con
                 if (location.pathname.split('/')[2] === id) continueRecord(id)
             }
         }).catch(() => {})
-        button.onclick = () => {
-            const trigger = document.querySelector('.max-w-content:has(> .min-w-0 > .truncate.font-semibold) > button[aria-haspopup="menu"]')
-            if (!trigger) return
-            if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click()
-            requestAnimationFrame(() => {
-                if (!button.isConnected) return
-                const menu = document.getElementById(trigger.getAttribute('aria-controls'))
-                if (!menu) return
-                const action = [...menu.querySelectorAll('button[role="menuitem"]')]
-                    .find(item => ['重新打开', 'Reopen'].includes(item.textContent.trim()))
-                if (action && action.getAttribute('aria-disabled') !== 'true') action.click()
-            })
-        }
+        button.onclick = () => headerAction(['重新打开', 'Reopen'])
         bar.append(button)
     }
 
@@ -184,6 +209,7 @@ function setupChat({ modeNames, levels, plus, shield, bars, chevron, client, con
         const bar = form?.querySelector(toolbar)
         const status = form?.querySelector(':scope > .items-baseline > div:last-child')
         if (!bar || !status) return
+        decorateHeader()
         const reopen = bar.querySelector('.xh-reopen')
         if (updateStatus() === 'offline') {
             if (reopen?.dataset.route !== location.pathname) {

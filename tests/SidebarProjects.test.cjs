@@ -6,6 +6,24 @@ const { runInNewContext } = require('node:vm')
 const source = readFileSync(require.resolve('../desktop/SidebarProjects.js'), 'utf8')
 const key = runInNewContext(source + '\nsidebarKey')
 const reorder = runInNewContext(source + '\nreorderProjects')
+const select = runInNewContext(source + '\nselectProjects')
+
+test('multi-select toggles individual projects without changing the previous set', () => {
+    const visible = ['A', 'B', 'C']
+    const selected = new Set(['A'])
+    const next = select(visible, selected, 'C', 'A', false, true)
+    assert.deepEqual([...selected], ['A'])
+    assert.deepEqual([...next], ['A', 'C'])
+    assert.deepEqual([...select(visible, next, 'A', 'C', false, false)], ['C'])
+})
+
+test('Shift follows visible sort order in both directions, Ctrl+Shift extends the selection', () => {
+    const visible = ['C', 'A', 'D', 'B']
+    const selected = new Set(['B'])
+    assert.deepEqual([...select(visible, selected, 'C', 'D', true, false)], ['C', 'A', 'D'])
+    assert.deepEqual([...select(visible, selected, 'D', 'C', true, true)], ['B', 'C', 'A', 'D'])
+    assert.deepEqual([...select(visible, selected, 'A', 'hidden', true, false)], ['B', 'A'])
+})
 
 test('a first drag can move a whole project to either end without modifying the source', () => {
     const visible = ['A', 'B', 'C']

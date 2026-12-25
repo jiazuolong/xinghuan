@@ -43,7 +43,7 @@ if ($LASTEXITCODE) { throw 'Background Git launcher compilation failed' }
     /resource:Workbench.ico,Workbench.ico /resource:WorkbenchDark.ico,WorkbenchDark.ico `
     /resource:logo.svg,logo.svg /resource:Workbench.css,Workbench.css `
     /resource:TaskClient.js,TaskClient.js /resource:Chat.js,Chat.js /resource:ChatImages.js,ChatImages.js `
-    /resource:SidebarProjects.js,SidebarProjects.js /resource:Workbench.js,Workbench.js `
+    /resource:SessionSwitch.js,SessionSwitch.js /resource:SidebarProjects.js,SidebarProjects.js /resource:Workbench.js,Workbench.js `
     Program.cs WindowFrame.cs Connection.cs ConnectionNotice.cs LocalListener.cs Workspace.cs ProjectFolder.cs SidebarProjects.cs HistoryImport.cs
 if ($LASTEXITCODE) { throw 'Compilation failed' }
 & "$env:NSISDIR\makensis.exe" /V2 /INPUTCHARSET UTF8 Setup.nsi
