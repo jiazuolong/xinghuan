@@ -16,7 +16,7 @@ function createTaskClient() {
         return auth.token
     }
 
-    async function request(path, data, message) {
+    async function fetchApi(path, data) {
         const binary = data instanceof Blob
         const token = await (login ??= authenticate().catch(error => {
             login = null
@@ -36,6 +36,11 @@ function createTaskClient() {
             throw new Error('登录已过期，请重试。')
         }
         if (response.status === 413) throw new Error('附件过大，请移除后重试。')
+        return response
+    }
+
+    async function request(path, data, message) {
+        const response = await fetchApi(path, data)
         if (!response.ok) throw new Error(message)
         const result = await response.json()
         if (result.success === false || result.type === 'error' || result.ok === false) throw new Error(message)
@@ -65,13 +70,29 @@ function createTaskClient() {
         return projects
     }
 
+    async function claudeCatalog(path, failure) {
+        // Each GET waits up to 8s on the same HAPI probe. Allow for the
+        // 15s CLI timeout plus Windows process cleanup before HAPI replies.
+        for (let attempt = 0; attempt < 4; attempt++) {
+            const response = await fetchApi(path)
+            if (!response.ok && response.status !== 500) throw new Error(failure)
+            const result = await response.json().catch(() => null)
+            if (response.status === 500 && result?.error === 'Enumeration RPC timed out') continue
+            if (result?.error === 'Claude model discovery timed out') break
+            if (!response.ok || !result || result.success === false) throw new Error(failure)
+            return result
+        }
+        throw new Error('读取 Claude Code 模型超时，请稍后重试。')
+    }
+
     async function models(machineId, agent, label) {
         const base = machine(machineId)
         const { agents } = await request(base + '/agent-availability', undefined, '无法检查代理安装状态。')
         if (!agents.find(item => item.agent === agent)?.available)
             throw new Error('这台机器上找不到 ' + label + '，请检查安装和路径后重试。')
         const failure = '无法读取 ' + label + ' 模型，请检查该机器的登录和连接后重试。'
-        const result = await request(base + '/' + agent + '-models', undefined, failure)
+        const path = base + '/' + agent + '-models'
+        const result = agent === 'claude' ? await claudeCatalog(path, failure) : await request(path, undefined, failure)
         if (agent === 'codex') {
             if (!result.models?.length) throw new Error(failure)
             return result.models

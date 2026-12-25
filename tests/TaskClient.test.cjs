@@ -39,6 +39,7 @@ function fixture(routes = {}) {
             const path = parsed.pathname.slice('/api'.length) + parsed.search
             if (path === '/auth') return Response.json({ token: 'fixture' })
             requests.push([path, options.body && JSON.parse(options.body)])
+            if (typeof routes[path] === 'function') return routes[path]()
             return Response.json(routes[path] ?? { ok: true })
         }
     })
@@ -159,6 +160,50 @@ test('Claude uses the default model row and per-model effort levels', async () =
     assert.deepEqual([...first.supportedReasoningEfforts], ['medium', 'high'])
     assert.equal(second.id, 'sonnet')
     assert.deepEqual([...second.supportedReasoningEfforts], [])
+})
+
+const availability = '/machines/m/agent-availability'
+const claudeModels = '/machines/m/claude-models'
+const claudeAvailable = { agents: [{ agent: 'claude', available: true }] }
+const enumerationTimeout = () => Response.json({ success: false, error: 'Enumeration RPC timed out' }, { status: 500 })
+
+test('a slow Claude catalog is read again without restarting discovery or sending a message', async () => {
+    let calls = 0
+    const { client, requests } = fixture({
+        [availability]: claudeAvailable,
+        [claudeModels]: () => ++calls <= 2 ? enumerationTimeout() :
+            Response.json({ success: true, availableModels: [{ value: 'opus' }] })
+    })
+    const [model] = await client.models('m', 'claude', 'Claude Code')
+    assert.equal(model.id, 'opus')
+    assert.deepEqual(requests, [[availability, undefined], ...Array(3).fill([claudeModels, undefined])])
+})
+
+test('Claude stops after four waits and reports a timeout instead of a login problem', async () => {
+    const { client, requests } = fixture({ [availability]: claudeAvailable, [claudeModels]: enumerationTimeout })
+    await assert.rejects(client.models('m', 'claude', 'Claude Code'), /Claude Code.*超时/)
+    assert.equal(requests.length, 5)
+})
+
+test('a Claude probe timeout, login error or unrelated server error does not repeat the request', async () => {
+    for (const [status, error, expected] of [
+        [200, 'Claude model discovery timed out', /Claude Code.*超时/],
+        [401, 'unauthorized', /登录已过期/],
+        [500, 'internal error', /无法读取 Claude Code/]
+    ]) {
+        const { client, requests } = fixture({
+            [availability]: claudeAvailable,
+            [claudeModels]: () => Response.json({ success: false, error }, { status })
+        })
+        await assert.rejects(client.models('m', 'claude', 'Claude Code'), expected)
+        assert.equal(requests.length, 2)
+    }
+})
+
+test('a timeout never replays a message', async () => {
+    const { client, requests } = fixture({ '/sessions/s/messages': enumerationTimeout })
+    await assert.rejects(client.send('s', 'hello', [], 'id'), /未确认发送结果/)
+    assert.equal(requests.length, 1)
 })
 
 test('an unavailable agent stops before model discovery', async () => {
