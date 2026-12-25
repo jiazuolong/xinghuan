@@ -256,6 +256,42 @@ div[style*="--sidebar-w"]:not(:has([data-testid="session-list-search"] :is(input
 .session-row-header [data-testid="session-unread"] { background: var(--xh-blue); width: 6px; height: 6px; }
 .session-row-quick-action { top: 4px; }
 
+/* Use the time slot for live work. Leave the trailing column in place for
+   todo progress and the archive / unpin controls on hover and focus. */
+.session-row-header:has([data-activity], [data-session-pending-request-id]) {
+    column-gap: 4px;
+    .tabular-nums { display: none; }
+}
+.session-row-header :is([data-activity], [data-session-pending-request-id]),
+[data-xh-running],
+[data-testid="composer-shell"] form > .items-baseline > div:first-child > button:first-child {
+    align-items: center;
+    gap: 4px;
+    padding: 0 7px;
+    min-height: 1.3rem;
+    border-radius: 6px;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    color: color-mix(in srgb, var(--xh-blue) 82%, var(--app-fg));
+    font-size: .75rem;
+    line-height: 1rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.session-row-header [data-activity] svg:not(.text-blue-500) { color: inherit; }
+.session-row-header [data-activity="foreground"]::after { content: "运行中"; }
+.session-row-header [data-activity="background"]::after { content: "后台运行"; }
+/* HAPI keeps the spinner mounted during approvals and questions. The
+   request icon is also the direct navigation target in both list modes. */
+.session-row-header:has([data-session-pending-request-id]) {
+    [data-activity], [data-session-pending-request-id] + span,
+    > div:last-child > span[class*="app-badge-warning-text"] { display: none; }
+    [data-session-pending-request-id]::after { content: "待处理"; }
+}
+.session-row-header [data-session-pending-request-id],
+[data-testid="composer-shell"] form > .items-baseline > div:first-child > button:first-child {
+    color: var(--app-badge-warning-text);
+}
+
 .xh-new-project[aria-busy] { color: var(--xh-quiet); cursor: progress; }
 .xh-new-project span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .xh-new-project[aria-busy] svg {
@@ -638,8 +674,19 @@ div[style*="--sidebar-w"]:not(:has([data-testid="session-list-search"] :is(input
         flex-wrap: wrap;
         > div { flex-wrap: wrap; }
         [data-xh-permission], span:has(> .sm\:hidden) { display: none; }
-        [data-xh-status] { font-size: 0; color: var(--app-hint); }
-        [data-xh-status]::after { content: attr(data-xh-status); font-size: .78rem; }
+        [data-xh-status] { font-size: .8rem; min-height: 1.3rem; line-height: 1rem; }
+        [data-xh-status]:not([data-xh-running]) { color: var(--xh-quiet); }
+        [data-xh-status] > span:last-child { display: none; }
+        [data-xh-status]::after { content: attr(data-xh-status); }
+        [data-xh-running] > span:first-child {
+            width: 12px;
+            height: 12px;
+            background: none;
+            border: 2px solid currentColor;
+            border-right-color: transparent;
+            animation: none;
+            @media (prefers-reduced-motion: no-preference) { animation: xh-opening .9s linear infinite; }
+        }
     }
     [data-testid="composer-card"] > div:has(> [data-testid="composer-unified-button"]) {
         padding: 0;

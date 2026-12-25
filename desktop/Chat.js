@@ -1,3 +1,18 @@
+// HAPI's composer reports "online" between turns, even when the session
+// list still reports an open tool call. Keep its approval buttons untouched.
+function chatTaskStatus(label, activity) {
+    if (label === 'offline') return { text: '离线' }
+    const background = /^(\d+) background tasks? running$/.exec(label)
+    if (background) return { text: '后台运行中 · ' + background[1] + ' 项', running: true }
+    if (/^[a-z]+…$/.test(label) || (label === 'online' && activity === 'foreground')) {
+        return { text: '任务运行中', running: true }
+    }
+    if (label !== 'online') return
+    if (activity === 'background') return { text: '后台运行中', running: true }
+    // A search or collapsed project may have removed the row from the list.
+    return { text: activity === 'waiting' ? '在线 · 空闲' : '在线' }
+}
+
 // Adapt HAPI 0.37.3's own composer. Its editor, buttons, menus and handlers
 // stay mounted, including while switching models or waiting for approval.
 function setupChat({ modeNames, levels, plus, shield, bars, chevron, client, continueRecord }) {
@@ -145,20 +160,32 @@ function setupChat({ modeNames, levels, plus, shield, bars, chevron, client, con
     const editor = new MutationObserver(records => {
         if (records.some(record => !record.target.parentElement?.closest('[data-testid="rich-composer-input"]'))) update()
     })
+    const activity = new MutationObserver(updateStatus)
     let form
+    function updateStatus() {
+        const connection = form.querySelector(':scope > .items-baseline > div:first-child > div:first-child')
+        if (!connection) return
+        const label = connection.lastElementChild?.textContent
+        const row = label === 'online' ? document.querySelector('.session-list-item[aria-current="page"]') : null
+        const state = chatTaskStatus(label, row?.querySelector('[data-activity]')?.dataset.activity
+            ?? row?.querySelector('[data-presence]')?.dataset.presence)
+        if (connection.dataset.xhStatus === state?.text) return label
+        if (state) {
+            connection.dataset.xhStatus = state.text
+            connection.setAttribute('role', 'status')
+        } else {
+            delete connection.dataset.xhStatus
+            connection.removeAttribute('role')
+        }
+        connection.toggleAttribute('data-xh-running', !!state?.running)
+        return label
+    }
     function update() {
         const bar = form?.querySelector(toolbar)
         const status = form?.querySelector(':scope > .items-baseline > div:last-child')
         if (!bar || !status) return
-        const connection = status.previousElementSibling?.querySelector(':scope > div > span:last-child')
-        if (connection) {
-            const label = connection.textContent
-            if (label === 'online' || label === 'offline') connection.dataset.xhStatus = label === 'online' ? '在线' : '离线'
-            else if (/^[a-z ]+…$/.test(label)) connection.dataset.xhStatus = '正在处理…'
-            else delete connection.dataset.xhStatus
-        }
         const reopen = bar.querySelector('.xh-reopen')
-        if (connection?.textContent === 'offline') {
+        if (updateStatus() === 'offline') {
             if (reopen?.dataset.route !== location.pathname) {
                 reopen?.remove()
                 addReopen(bar)
@@ -173,6 +200,7 @@ function setupChat({ modeNames, levels, plus, shield, bars, chevron, client, con
         if (form?.isConnected) return
         mounted.disconnect()
         editor.disconnect()
+        activity.disconnect()
         form = document.querySelector(toolbar)?.closest('form')
         if (!form) {
             if (/^\/sessions\/(?!new\/?$)[^/]+\/?$/.test(location.pathname))
@@ -182,6 +210,8 @@ function setupChat({ modeNames, levels, plus, shield, bars, chevron, client, con
         for (let node = form.parentElement; node; node = node.parentElement)
             mounted.observe(node, { childList: true })
         editor.observe(form, { childList: true, subtree: true, characterData: true, attributeFilter: ['aria-pressed'] })
+        const rail = document.querySelector('div[style*="--sidebar-w"]')
+        if (rail) activity.observe(rail, { childList: true, subtree: true, attributeFilter: ['aria-current', 'data-activity', 'data-presence'] })
         update()
     }
     navigation.addEventListener('currententrychange', findEditor)
