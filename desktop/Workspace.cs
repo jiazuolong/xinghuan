@@ -74,11 +74,12 @@ internal sealed class Workspace : Panel
                 return;
             }
             var json = new JavaScriptSerializer();
+            bool adding = !session.roots.Any(root => directory.Equals(root, StringComparison.OrdinalIgnoreCase) ||
+                directory.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase));
             browser.PostWebMessageAsJson(json.Serialize(new {
-                type = "project-opening", name = new DirectoryInfo(directory).Name
+                type = "project-opening", directory, machineId = session.machineId, adding
             }));
-            if (!session.roots.Any(root => directory.Equals(root, StringComparison.OrdinalIgnoreCase) ||
-                directory.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))) {
+            if (adding) {
                 var updated = await Connection.Open(script, true, directory);
                 if (updated.Origin != session.Origin || updated.machineId != session.machineId || updated.token != session.token)
                     throw new InvalidDataException();

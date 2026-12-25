@@ -49,15 +49,10 @@ if (Test-Path -LiteralPath $login -PathType Leaf) {
     try { & $login 6>$null | Out-Null } catch { exit 4 }
 }
 
-function Get-WorkbenchHubPid {
-    $tcp = @(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue)
-    if (!$tcp.Count) { return }
-    if ($tcp.Count -ne 1 -or $tcp[0].LocalAddress -ne '127.0.0.1' -or
-        (Get-Process -Id $tcp[0].OwningProcess).Path -ne $hapi) { exit 3 }
-    return $tcp[0].OwningProcess
-}
-
-if (!(Get-WorkbenchHubPid)) {
+[void][Reflection.Assembly]::LoadFrom((Join-Path $PSScriptRoot 'HapiWorkbench.exe'))
+$owner = [LocalListener]::Owner($port)
+if ($owner -lt 0 -or ($owner -and (Get-Process -Id $owner).Path -ne $hapi)) { exit 3 }
+if (!$owner) {
     $hub = Start-Process -FilePath $hapi -ArgumentList "hub --no-relay --host 127.0.0.1 --port $port" `
         -WorkingDirectory $root -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput "$logs\hub.log" -RedirectStandardError "$logs\hub-error.log"
@@ -68,7 +63,7 @@ if (!(Get-WorkbenchHubPid)) {
             break
         } catch { Start-Sleep -Milliseconds 300 }
     }
-    if ((Get-WorkbenchHubPid) -ne $hub.Id) { exit 3 }
+    if ([LocalListener]::Owner($port) -ne $hub.Id) { exit 3 }
 }
 $health = Invoke-RestMethod "$url/health" -MaximumRedirection 0 -TimeoutSec 4
 $id = (Get-Content -LiteralPath "$env:HAPI_HOME\hub-id.json" -Raw | ConvertFrom-Json).hubId
@@ -86,15 +81,14 @@ function Get-LocalRunnerState {
     $process = Get-Process -Id $state.pid -ErrorAction SilentlyContinue
     if ($process.Path -eq $hapi) { return $state }
 }
-function Get-WorkbenchRunner {
-    $state = Get-LocalRunnerState
+function Get-WorkbenchRunner($state) {
     if (!$state) { return }
     # Windows PowerShell decodes application/json without a charset as Latin-1.
     $response = Invoke-WebRequest "$url/api/machines" -UseBasicParsing -Headers $headers -MaximumRedirection 0 -TimeoutSec 4
     $machines = ([Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) | ConvertFrom-Json).machines
     $machines | Where-Object {
         $_.active -and $_.id -eq $state.startedWithMachineId -and $_.metadata.happyHomeDir -eq $env:HAPI_HOME -and
-        $_.runnerState.pid -eq $state.pid -and ($_.metadata.workspaceRoots -join '|') -eq ($roots -join '|')
+        $_.runnerState.pid -eq $state.pid
     }
 }
 # Only the native picker adds local folders. Keep the import directory first.
@@ -116,27 +110,37 @@ if ($project) {
     if (!$covered) { $roots += $project }
 }
 
-# HAPI reads workspace roots at startup. Its runner start command replaces
-# only this dedicated runner, keeping the Hub and detached sessions alive.
+# HAPI reads roots at startup. Use its loopback stop operation directly so
+# runner start does not repeat the same Windows process checks in new shells.
 $state = Get-LocalRunnerState
-$expected = @('runner', 'start-sync') + @(foreach ($path in $roots) { '--workspace-root'; $path })
+$expected = @('runner', 'start-sync') + @(foreach ($path in $roots) { '--workspace-root=' + $path })
 if (!$state -or ($state.startedWithArgv -join '|') -ne ($expected -join '|')) {
-    $flags = foreach ($path in $roots) { '--workspace-root "' + ($path -replace '\\$', '\.') + '"' }
-    Start-Process -FilePath $hapi -ArgumentList ('runner start ' + ($flags -join ' ')) `
+    if ($state) {
+        $runner = Get-Process -Id $state.pid
+        if ($state.httpPort -eq $port -or [LocalListener]::Owner($state.httpPort) -ne $runner.Id -or
+            !(Get-WorkbenchRunner $state) -or $runner.HasExited) { exit 3 }
+        $stop = Invoke-RestMethod "http://127.0.0.1:$($state.httpPort)/stop" -Method Post -Body '{}' `
+            -ContentType 'application/json' -MaximumRedirection 0 -TimeoutSec 4
+        if ($stop.status -ne 'stopping' -or !$runner.WaitForExit(6000)) { throw 'Runner did not stop' }
+    }
+    # Only the dedicated Runner and its children use the windowless Git entry point.
+    $env:XINGHUAN_GIT = (Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+    if ($env:XINGHUAN_GIT) { $env:Path = "$PSScriptRoot\Background;$env:Path" }
+    $flags = foreach ($arg in $expected) { '"' + ($arg -replace '\\$', '\\') + '"' }
+    $launched = Start-Process -FilePath $hapi -ArgumentList $flags -PassThru `
         -WorkingDirectory $workspace -WindowStyle Hidden `
         -RedirectStandardOutput "$logs\runner.log" -RedirectStandardError "$logs\runner-error.log"
 }
-# The launcher can time out before its detached runner finishes restoring
-# sessions. Wait for the verified runner and its actual workspace list.
-for ($i = 0; $i -lt 80; $i++) {
-    $machine = Get-WorkbenchRunner
-    if ($machine) {
+for ($i = 0; $i -lt 200; $i++) {
+    if ($launched -and $launched.HasExited) { throw 'Runner exited during startup' }
+    $machine = Get-WorkbenchRunner (Get-LocalRunnerState)
+    if ($machine -and ($machine.metadata.workspaceRoots -join '|') -eq ($roots -join '|')) {
         if ($project -and !$covered) {
             [IO.File]::AppendAllText($folders, $project + [Environment]::NewLine)
         }
         @{port=$port;token=$key;machineId=$machine.id;roots=$roots} | ConvertTo-Json -Compress
         return
     }
-    Start-Sleep -Milliseconds 500
+    Start-Sleep -Milliseconds 200
 }
 throw 'Dedicated Runner is not ready'

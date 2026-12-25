@@ -34,6 +34,9 @@ Copy-Item -LiteralPath "$sdk\lib\net462\$core","$sdk\lib\net462\$forms",`
     'Connect-Local.ps1','anygent.py' -Destination $stage -Force
 Copy-Item -LiteralPath "$env:NSISDIR\COPYING" -Destination "$stage\NSIS-LICENSE.txt" -Force
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+New-Item -ItemType Directory -Force -Path "$stage\Background" | Out-Null
+& $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ "/out:$stage\Background\git.exe" BackgroundGit.cs
+if ($LASTEXITCODE) { throw 'Background Git launcher compilation failed' }
 & $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ /win32icon:Workbench.ico `
     /win32manifest:app.manifest "/out:$stage\HapiWorkbench.exe" /reference:Microsoft.VisualBasic.dll `
     /reference:System.Web.Extensions.dll "/reference:$stage\$core" "/reference:$stage\$forms" `
@@ -41,7 +44,7 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
     /resource:logo.svg,logo.svg /resource:Workbench.css,Workbench.css `
     /resource:TaskClient.js,TaskClient.js /resource:Chat.js,Chat.js /resource:ChatImages.js,ChatImages.js `
     /resource:SidebarProjects.js,SidebarProjects.js /resource:Workbench.js,Workbench.js `
-    Program.cs WindowFrame.cs Connection.cs ConnectionNotice.cs Workspace.cs ProjectFolder.cs SidebarProjects.cs HistoryImport.cs
+    Program.cs WindowFrame.cs Connection.cs ConnectionNotice.cs LocalListener.cs Workspace.cs ProjectFolder.cs SidebarProjects.cs HistoryImport.cs
 if ($LASTEXITCODE) { throw 'Compilation failed' }
 & "$env:NSISDIR\makensis.exe" /V2 /INPUTCHARSET UTF8 Setup.nsi
 if ($LASTEXITCODE) { throw 'Packaging failed' }

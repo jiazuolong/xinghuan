@@ -124,11 +124,12 @@ function createTaskClient() {
         return result.content
     }
 
-    async function openLocalProject({ machineId, directory }, agent, permissionMode) {
+    async function openLocalProject({ machineId, directory }, agent, permissionMode, onCreate) {
         const { sessions } = await request('/sessions?order=updatedAt', undefined, '无法读取项目会话。')
         const existing = sessions.find(({ metadata }) => metadata?.machineId === machineId &&
             metadata.path.toLowerCase() === directory.toLowerCase())
         if (existing) return { id: existing.id, machineId, directory: existing.metadata.path }
+        onCreate?.()
         const id = await spawn({ machineId, directory }, agent, { permissionMode })
         return { id, machineId, directory }
     }

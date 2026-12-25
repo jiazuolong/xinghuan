@@ -57,7 +57,9 @@ test('the chosen Windows folder itself becomes the project, without a child dire
         [localCheck]: { exists: { [directory]: true } },
         '/machines/desktop/spawn': { type: 'success', sessionId: 'blank' }
     })
-    const result = await client.openLocalProject(localFolder, 'codex', 'default')
+    const preparing = []
+    const result = await client.openLocalProject(localFolder, 'codex', 'default', () => preparing.push(requests.length))
+    assert.deepEqual(preparing, [1], 'allow drafting after the lookup, before waiting for the runner')
     assert.deepEqual({ ...result }, { ...localFolder, id: 'blank' })
     assert.deepEqual(requests, [
         [recent, undefined],
@@ -75,7 +77,8 @@ test('choosing a project again opens the latest matching local conversation', as
         { id: 'latest', metadata: { machineId, path } },
         { id: 'previous', metadata: { machineId, path } }
     ] } })
-    const result = await client.openLocalProject({ machineId, directory: path.toLowerCase() }, 'codex', 'default')
+    const result = await client.openLocalProject({ machineId, directory: path.toLowerCase() }, 'codex', 'default',
+        () => assert.fail('an existing project should not start a new draft'))
     assert.deepEqual({ ...result }, { ...localFolder, id: 'latest' })
     assert.deepEqual(requests, [[recent, undefined]])
 })

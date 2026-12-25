@@ -154,7 +154,7 @@ function startWorkbench(css, logo, local) {
         function fillProjects() {
             const roots = projects.filter(item => item.root)
             const last = projects.find(item => item.machineId === lastProject?.machineId && item.directory === lastProject?.directory)
-            const initial = last ?? (roots.length === 1 ? roots[0] : projects.length === 1 ? projects[0] : null)
+            const initial = lastProject ? last : (roots.length === 1 ? roots[0] : projects.length === 1 ? projects[0] : null)
             const multiple = new Set(projects.map(item => item.machineId)).size > 1
             const names = projects.map(item => item.directory.split(/[\\/]/).filter(Boolean).pop() || item.directory)
             project.replaceChildren(new Option('选择工作目录', ''), ...projects.map((item, i) => {
@@ -389,6 +389,7 @@ function startWorkbench(css, logo, local) {
         }
         let initialized = false
         function init() {
+            if (switches.inert) input.focus()
             if (initialized) return
             initialized = true
             load('projects')
@@ -397,6 +398,40 @@ function startWorkbench(css, logo, local) {
             requested = id
             initialized = false
             history.pushState(null, '', '/sessions')
+        }
+        // A first agent launch can take several seconds. Let the user compose
+        // against the chosen folder without touching an earlier draft.
+        function prepareProject(target, selectedAgent) {
+            if (input.value || files.length || home.inert || requested || record) return
+            const sequence = ++loading
+            initialized = true
+            ready = false
+            current = null
+            update()
+            selectAgent(selectedAgent)
+            switches.inert = true
+            project.replaceChildren(new Option(folderName(target), ''))
+            project.parentElement.title = target.directory
+            session.replaceChildren(new Option('新建会话', ''))
+            model.replaceChildren(new Option('默认模型', ''))
+            effort.replaceChildren(new Option('默认强度', ''))
+            project.disabled = session.disabled = model.disabled = effort.disabled = permission.disabled = true
+            alert.textContent = ''
+            retry.hidden = true
+            status.textContent = '正在准备项目，可以先写任务或添加附件。'
+            if (isHome()) input.focus()
+            else history.pushState(null, '', '/sessions')
+            return result => {
+                switches.inert = false
+                if (sequence !== loading) return
+                if (result && !input.value && !files.length && isHome()) return openProject(result, agent)
+                if (result) sidebarProjects.restore(result)
+                // Bind the draft to the created session. If the directory failed
+                // to open, never silently select a different folder for it.
+                lastProject = result ?? target
+                requested = result?.id
+                load('projects')
+            }
         }
         function openProject(project, selectedAgent) {
             sidebarProjects.restore(project)
@@ -409,12 +444,13 @@ function startWorkbench(css, logo, local) {
             }
             history.pushState(null, '', '/sessions/' + encodeURIComponent(project.id))
         }
-        return { home, init, continueRecord, openProject }
+        return { home, init, continueRecord, prepareProject, openProject }
     }
 
     const isHome = () => /^\/sessions\/?$/.test(location.pathname)
+    const folderName = ({ directory }) => directory.split('\\').pop() || directory
 
-    function projectButton(openProject) {
+    function projectButton(prepareProject, openProject) {
         const button = document.createElement('button')
         button.type = 'button'
         button.className = 'xh-new-project'
@@ -428,7 +464,7 @@ function startWorkbench(css, logo, local) {
         const bridge = window.chrome.webview
         button.setAttribute('aria-haspopup', 'dialog')
         label.setAttribute('aria-live', 'polite')
-        let route, agent
+        let route, agent, finish
         button.onclick = () => {
             route = location.pathname
             agent = document.querySelector('.xh-agents [aria-pressed=true]')?.dataset.agent || 'codex'
@@ -439,17 +475,23 @@ function startWorkbench(css, logo, local) {
             if (!button.disabled) return
             if (data === 'sidebar-failed' || data?.type === 'sidebar-projects') return
             if (data?.type === 'project-opening') {
-                label.textContent = '正在打开 ' + data.name + '…'
+                label.textContent = '正在打开 ' + folderName(data) + '…'
                 button.setAttribute('aria-busy', 'true')
+                if (data.adding && location.pathname === route) finish = prepareProject(data, agent)
                 return
             }
             try {
                 if (data === 'project-cancelled') return
                 if (data === 'project-failed') throw new Error('无法打开项目。请检查文件夹权限和本机工作台连接。')
                 if (data?.type !== 'project-folder') return
-                const project = await client.openLocalProject(data, agent, agents[agent].modes[0])
-                if (location.pathname === route) openProject(project, agent)
+                const project = await client.openLocalProject(data, agent, agents[agent].modes[0], () => {
+                    label.textContent = '正在启动 ' + agents[agent].label + '…'
+                    if (!finish && location.pathname === route) finish = prepareProject(data, agent)
+                })
+                if (finish) finish(project)
+                else if (location.pathname === route) openProject(project, agent)
             } catch (error) {
+                finish?.()
                 const notice = document.createElement('div')
                 notice.className = 'xh-project-error'
                 notice.setAttribute('role', 'alert')
@@ -457,6 +499,7 @@ function startWorkbench(css, logo, local) {
                 document.body.append(notice)
                 setTimeout(() => notice.remove(), 6000)
             } finally {
+                finish = null
                 label.textContent = '新建项目'
                 button.removeAttribute('aria-busy')
                 button.disabled = false
@@ -496,8 +539,8 @@ function startWorkbench(css, logo, local) {
         style.textContent = css
         document.head.append(style)
         setupSidebar()
-        const { home, init, continueRecord, openProject } = makeHome()
-        const create = projectButton(openProject)
+        const { home, init, continueRecord, prepareProject, openProject } = makeHome()
+        const create = projectButton(prepareProject, openProject)
         setupChat({ modeNames, levels, plus, shield, bars, chevron, client, continueRecord })
         setupChatImages(client)
         // The sidebar persists across the session list, chat and new-session routes.
