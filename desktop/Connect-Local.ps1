@@ -110,11 +110,22 @@ if ($project) {
     if (!$covered) { $roots += $project }
 }
 
-# HAPI reads roots at startup. Use its loopback stop operation directly so
-# runner start does not repeat the same Windows process checks in new shells.
+# HAPI matches runner and start-sync as whitespace-delimited words in the
+# Windows command line. Quoting either makes Claude spawn a second runner.
+function Get-RunnerLaunchArguments([string[]]$words) {
+    foreach ($word in $words) {
+        if ($word -match '\s') { '"' + ($word -replace '\\$', '\\') + '"' }
+        else { $word }
+    }
+}
+
 $state = Get-LocalRunnerState
 $expected = @('runner', 'start-sync') + @(foreach ($path in $roots) { '--workspace-root=' + $path })
-if (!$state -or ($state.startedWithArgv -join '|') -ne ($expected -join '|')) {
+# Parsed argv loses quotes, so also check the form HAPI sees before reuse.
+$line = if ($state) {
+    (Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $($state.pid)" -Property CommandLine).CommandLine
+}
+if (!$state -or $line -cnotmatch '\srunner\s+start-sync(?:\s|$)' -or ($state.startedWithArgv -join '|') -ne ($expected -join '|')) {
     if ($state) {
         $runner = Get-Process -Id $state.pid
         if ($state.httpPort -eq $port -or [LocalListener]::Owner($state.httpPort) -ne $runner.Id -or
@@ -126,7 +137,7 @@ if (!$state -or ($state.startedWithArgv -join '|') -ne ($expected -join '|')) {
     # Only the dedicated Runner and its children use the windowless Git entry point.
     $env:XINGHUAN_GIT = (Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     if ($env:XINGHUAN_GIT) { $env:Path = "$PSScriptRoot\Background;$env:Path" }
-    $flags = foreach ($arg in $expected) { '"' + ($arg -replace '\\$', '\\') + '"' }
+    $flags = Get-RunnerLaunchArguments $expected
     $launched = Start-Process -FilePath $hapi -ArgumentList $flags -PassThru `
         -WorkingDirectory $workspace -WindowStyle Hidden `
         -RedirectStandardOutput "$logs\runner.log" -RedirectStandardError "$logs\runner-error.log"

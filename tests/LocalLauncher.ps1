@@ -44,4 +44,18 @@ foreach ($arguments in @('rev-parse --is-inside-work-tree', 'hash-object --stdin
         throw "Git result changed for $arguments"
     }
 }
-'Loopback listener ownership and Git process checks passed.'
+# Load only the formatter from the shipped script. Do not start or stop a live runner.
+$scriptPath = Join-Path $stage 'Connect-Local.ps1'
+$tree = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$null, [ref]$null)
+$formatter = $tree.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-RunnerLaunchArguments'
+}, $false)
+. ([scriptblock]::Create($formatter.Extent.Text))
+$flags = Get-RunnerLaunchArguments @('runner', 'start-sync', '--workspace-root=D:\Demo', '--workspace-root=D:\With Space\')
+$line = 'hapi.exe ' + ($flags -join ' ')
+if ($line -cnotmatch '\srunner\s+start-sync(?:\s|$)') { throw 'HAPI cannot identify this runner' }
+if ($line -cne 'hapi.exe runner start-sync --workspace-root=D:\Demo "--workspace-root=D:\With Space\\"') {
+    throw 'Incorrect Windows workspace argument quoting'
+}
+'Loopback listener ownership, Git process and runner command checks passed.'

@@ -72,7 +72,7 @@ Linux 导入器以 Runner 身份读取助手 Markdown 插图和图片链接引�
 
 首次选择现有工作范围以外的目录时，星环会重新启动本机专用 Runner，将该目录加入工作范围。该目录和其子目录随即可以在本机工作台中使用。项目文件保留在原位置。要取消某个额外根目录，退出星环，从 `Projects.txt` 删除对应行并重新打开星环。若其父目录也在工作范围内，该文件夹仍可访问。
 
-本机启动器通过 Windows IP Helper 核对监听端口和进程。更换工作范围时，它先核对 Hub 中的机器和本机 Runner，再通过 Runner 的本机控制端口请求正常退出，随后启动 `runner start-sync`。Hub 和独立运行的会话会继续运行。
+本机启动器通过 Windows IP Helper 核对监听端口和进程。HAPI 通过 Windows 命令行中的 `runner start-sync` 识别服务，因此只给包含空白的参数加引号。若命令行无法被 HAPI 识别或工作范围变更，启动器先核对 Hub 中的机器和本机 Runner，再通过 Runner 的本机控制端口请求正常退出，随后启动新 Runner。Hub 和独立运行的会话会继续运行。
 
 如果本机已安装 Git，启动器会先解析原有的 `git.exe`，仅在专用 Runner 及子进程的 PATH 前加入安装目录下的 `Background`。其中的 `git.exe` 将参数交给原有 Git，使 HAPI 后台检查工作树和分支时不弹出终端。系统 PATH、Git 配置和默认终端设置不变。
 
