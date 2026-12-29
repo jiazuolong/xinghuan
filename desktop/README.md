@@ -118,6 +118,12 @@ codex login status
 
 客户端使用两个独立的 WebView2 InPrivate 配置，按 HAPI 的启动方式将令牌放在工作台地址的片段中。关闭窗口后再次启动时会重新连接，本次窗口中的未发送内容和界面偏好可能丢失。卸载保留用户的连接脚本、HAPI 服务和工作数据。
 
+### Linux 上的 Antigravity
+
+远程会话由服务器上的 Runner 启动。若要处理模型列表超时引起的 `Unknown model ID`，在服务器安装 Python 3 和原版 Antigravity CLI，把 [server/agy](../server/agy) 安装到专用 Runner 的独立命令目录，文件名保持 `agy` 并允许服务账号执行。该目录应由管理员管理，位于 Runner 的 PATH 中原版 CLI 之前。保留原版 CLI 和系统 PATH。若修改了 Runner 的环境，重启对应 Runner 后再新建会话。
+
+启动器仅对 `agy acp` 处理上述一次重试，其他命令直接执行原版程序。部署前可在 Linux 仓库根目录使用 Node.js 20 或更高版本运行 `node --test tests/Antigravity.cjs`，无需登录。部署后用服务账号运行 `agy models`，再从远程工作台新建会话，核对回合摘要中的完整模型标识。
+
 ## 验收
 
 构建后，在安装了 Git 的 Windows 电脑上运行 `powershell.exe -NoProfile -File .\tests\LocalLauncher.ps1`，核对端口归属和 Git 的输入、输出及退出码。

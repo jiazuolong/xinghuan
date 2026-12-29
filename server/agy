@@ -1,0 +1,130 @@
+#!/usr/bin/python3 -I
+"""Linux entry point for the dedicated HAPI Runner's Antigravity CLI."""
+import json
+import os
+import queue
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+
+def read_lines(source, messages, from_client):
+    try:
+        for line in source:
+            messages.put((from_client, line))
+    finally:
+        messages.put((from_client, None))
+
+
+class ModelSelection:
+    """HAPI sends setup, model selection and the prompt sequentially per ACP process."""
+
+    def __init__(self):
+        self.opening = None
+        self.session = None
+        self.switch = None
+
+    def observe(self, client, line):
+        if client and not any(tag in line for tag in (
+            b'"session/new"', b'"session/load"', b'"session/resume"', b'"session/set_model"'
+        )):
+            return
+        if not client and self.opening is None and self.switch is None:
+            return
+        try:
+            msg = json.loads(line)
+        except (ValueError, RecursionError):
+            return
+        if not isinstance(msg, dict) or not isinstance(msg.get('id'), (int, str)):
+            return
+
+        key = msg['id']
+        if client:
+            params = msg.get('params')
+            if not isinstance(params, dict):
+                return
+            target = params.get('sessionId')
+            if msg.get('method') in ('session/new', 'session/load', 'session/resume'):
+                self.opening = key
+                self.session = target
+                self.switch = None
+            elif (msg.get('method') == 'session/set_model' and self.opening is None
+                  and target and target == self.session):
+                self.session = None
+                self.switch = (key, params.get('modelId'), line)
+        elif 'method' not in msg:
+            if key == self.opening:
+                self.opening = None
+                result = msg.get('result')
+                if isinstance(result, dict) and result.get('models') is None:
+                    self.session = result.get('sessionId', self.session)
+                else:
+                    self.session = None
+            elif self.switch and key == self.switch[0]:
+                _, model, original = self.switch
+                self.switch = None
+                error = msg.get('error')
+                if (isinstance(error, dict) and isinstance(model, str) and model
+                        and error.get('message') == 'Unknown model ID: ' + model):
+                    return original
+
+
+def relay(agent):
+    # One owner for both write streams. Keep forwarding notifications during
+    # the discovery cooldown and cancel a pending retry when HAPI disconnects.
+    messages = queue.Queue(maxsize=16)
+    for source, client in ((open(0, 'rb', closefd=False), True), (agent.stdout, False)):
+        threading.Thread(target=read_lines, args=(source, messages, client), daemon=True).start()
+
+    selection = ModelSelection()
+    retry = None
+    while True:
+        if retry is not None and time.monotonic() >= deadline:
+            agent.stdin.write(retry)
+            agent.stdin.flush()
+            retry = None
+        try:
+            client, line = messages.get(timeout=max(0, deadline - time.monotonic()) if retry else None)
+        except queue.Empty:
+            continue
+        if line is None:
+            if not client:
+                return
+            retry = None
+            agent.stdin.close()
+            continue
+
+        original = selection.observe(client, line)
+        if original and not agent.stdin.closed:
+            # agy briefly caches failed discovery. Retry only the model switch.
+            retry = original
+            deadline = time.monotonic() + 12
+            continue
+        dest = agent.stdin if client else sys.stdout.buffer
+        dest.write(line)
+        dest.flush()
+
+
+def main():
+    here = os.path.dirname(os.path.realpath(__file__))
+    search = os.pathsep.join(p for p in os.get_exec_path() if p and os.path.realpath(p) != here)
+    native = shutil.which('agy', path=search)
+    if not native or os.path.samefile(native, __file__):
+        sys.exit('Antigravity CLI missing from Runner PATH')
+    if sys.argv[1:] != ['acp']:
+        os.execv(native, [native, *sys.argv[1:]])
+
+    with subprocess.Popen([native, 'acp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as agent:
+        try:
+            relay(agent)
+        except BrokenPipeError:
+            pass
+        finally:
+            agent.stdin.close()
+        return agent.wait()
+
+
+if __name__ == '__main__':
+    sys.exit(main())
