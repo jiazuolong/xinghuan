@@ -672,6 +672,14 @@ div[style*="--sidebar-w"]:not(:has([data-testid="session-list-search"] :is(input
     overflow: hidden;
     > form { display: flex; flex-direction: column; max-height: calc(92vh - 2px); }
     .xh-switch-body { padding: 18px 22px 0; overflow-y: auto; }
+    .xh-model-settings {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        label { flex: 2 1 180px; min-width: 0; }
+        label:last-child { flex: 1 1 110px; }
+        label[hidden] { display: none; }
+    }
     footer { margin: 0; padding: 14px 22px 18px; }
     h2, .xh-agents { margin-bottom: 12px; }
     .xh-payload { margin: 9px 0 0; }

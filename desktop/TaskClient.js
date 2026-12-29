@@ -328,6 +328,10 @@ function isAnygentRecord(session) {
         /[\\/]Anygent[\\/]/.test(m.path) && !m.codexSessionId && !m.claudeSessionId && !m.agySessionId
 }
 
+function modelSettings(agent, model, effort) {
+    return { model: model || undefined, [agent === 'codex' ? 'modelReasoningEffort' : 'effort']: effort || undefined }
+}
+
 // HAPI lists one row per agy effort variant, but accepts model and effort separately.
 // Only group real variants. A lone suffixed ID must be passed through unchanged.
 function antigravityModels(rows) {

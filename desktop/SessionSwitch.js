@@ -58,7 +58,10 @@ function openSessionSwitch(client, agents) {
         <div class="xh-switch-body">
             <h2 id="xh-switch-title">切换模型 / 代理</h2>
             <div class="xh-agents" role="group" aria-label="选择代理"></div>
-            <label>模型<select disabled></select></label>
+            <div class="xh-model-settings">
+                <label>模型<select name="model" disabled></select></label>
+                <label hidden>推理强度<select name="effort" disabled></select></label>
+            </div>
             <section hidden>
                 <div class="xh-handoff"></div>
                 <button type="button" class="xh-manage">管理项目记忆</button>
@@ -72,7 +75,7 @@ function openSessionSwitch(client, agents) {
     </form>`
     const form = dialog.querySelector('form')
     const tabs = form.querySelector('.xh-agents')
-    const model = form.querySelector('select')
+    const { model, effort } = form.elements
     const next = form.querySelector('section')
     const message = form.querySelector('textarea')
     const status = form.querySelector('[role=status]')
@@ -101,7 +104,15 @@ function openSessionSwitch(client, agents) {
         submit.disabled = saving || !catalog || (switching()
             ? !message.value.trim() : model.value === (source.model || ''))
     }
-    message.oninput = model.onchange = update
+    function updateEffort() {
+        if (switching()) fillReasoningEfforts(effort, agent, catalog.find(item => item.id === model.value))
+        effort.parentElement.hidden = !switching() || effort.disabled
+    }
+    message.oninput = update
+    model.onchange = () => {
+        updateEffort()
+        update()
+    }
 
     function showHistory(history, notes) {
         previous = history
@@ -122,6 +133,7 @@ function openSessionSwitch(client, agents) {
         agent = key
         catalog = null
         submit.disabled = model.disabled = true
+        effort.parentElement.hidden = true
         for (const tab of tabs.children) tab.setAttribute('aria-pressed', tab.dataset.agent === key)
         const cross = switching()
         next.hidden = true
@@ -148,6 +160,7 @@ function openSessionSwitch(client, agents) {
             }
             model.value = cross ? (choices.find(item => item.isDefault) ?? choices[0]).id : source.model || ''
             model.disabled = false
+            updateEffort()
             next.hidden = !cross
             if (cross) showHistory(history, notes)
             else status.textContent = '在当前会话切换模型，保留消息、草稿和权限设置。'
@@ -192,11 +205,11 @@ function openSessionSwitch(client, agents) {
                 }
                 status.textContent = '正在启动 ' + agents[agent].label + '…'
                 child = await client.spawn({ machineId, directory: path }, agent, {
-                    parentSessionId: id, model: choice.id || undefined, permissionMode: agents[agent].modes[0]
+                    parentSessionId: id, ...modelSettings(agent, choice.id, effort.value), permissionMode: agents[agent].modes[0]
                 })
                 // A retry must target this same session, prompt and delivery ID.
                 delivery = { text: continuationText(turns, message.value.trim()), id: 'xh-switch-' + crypto.randomUUID() }
-                model.disabled = message.readOnly = tabs.inert = true
+                model.disabled = effort.disabled = message.readOnly = tabs.inert = true
                 preview.inert = manage.disabled = true
             }
             if (!current()) return

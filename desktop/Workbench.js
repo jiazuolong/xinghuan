@@ -1,3 +1,16 @@
+const reasoningLevels = { none: '关闭', minimal: '最低', low: '低', medium: '中', high: '高',
+    xhigh: '超高', max: '最大', ultra: '极高', persistent: '持续' }
+
+// The home composer and handoff dialog must send the same selection.
+function fillReasoningEfforts(select, agent, choice, preferred) {
+    const options = choice?.supportedReasoningEfforts ?? []
+    const label = agent === 'agy' && !choice?.id ? '先选模型' : '默认强度'
+    select.replaceChildren(new Option(label, ''), ...options.map(value => new Option(reasoningLevels[value] || value, value)))
+    const value = preferred === '' || options.includes(preferred) ? preferred : choice?.defaultReasoningEffort
+    if (options.includes(value)) select.value = value
+    select.disabled = !options.length
+}
+
 // Runs only in the verified, top-level HAPI document.
 function startWorkbench(css, logo, local) {
     if (!localStorage.getItem('hapi:newSession:agent')) localStorage.setItem('hapi:newSession:agent', 'codex')
@@ -29,8 +42,6 @@ function startWorkbench(css, logo, local) {
         bypassPermissions: 'Claude Code 将跳过权限审批。'
     }
 
-    const levels = { none: '关闭', minimal: '最低', low: '低', medium: '中', high: '高',
-        xhigh: '超高', max: '最大', ultra: '极高', persistent: '持续' }
     const icon = path => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`
     const chevron = icon('m6 9 6 6 6-6')
@@ -154,12 +165,7 @@ function startWorkbench(css, logo, local) {
         }
         function updateEfforts(preferred) {
             const selected = catalog.find(item => model.value ? item.id === model.value : item.isDefault)
-            const options = selected?.supportedReasoningEfforts ?? []
-            const label = agent === 'agy' && !model.value ? '先选模型' : '默认强度'
-            effort.replaceChildren(new Option(label, ''), ...options.map(value => new Option(levels[value] || value, value)))
-            const value = preferred === '' || options.includes(preferred) ? preferred : selected?.defaultReasoningEffort
-            if (options.includes(value)) effort.value = value
-            effort.disabled = !options.length
+            fillReasoningEfforts(effort, agent, selected, preferred)
         }
         function updateWarning() {
             warning.textContent = warnings[permission.value] || ''
@@ -366,8 +372,7 @@ function startWorkbench(css, logo, local) {
             home.inert = true
             update()
             alert.textContent = ''
-            const settings = { model: model.value || undefined, permissionMode: permission.value,
-                [agent === 'codex' ? 'modelReasoningEffort' : 'effort']: effort.value || undefined }
+            const settings = { ...modelSettings(agent, model.value, effort.value), permissionMode: permission.value }
             try {
                 const target = projects[project.value]
                 const key = sidebarKey(target.machineId, target.directory)
@@ -605,7 +610,7 @@ function startWorkbench(css, logo, local) {
         setupSidebar()
         const { home, init, continueRecord, prepareProject, openProject } = makeHome()
         const create = projectButton(prepareProject, openProject)
-        setupChat({ agents, icon, modeNames, levels, plus, shield, bars, chevron, client, continueRecord })
+        setupChat({ agents, icon, modeNames, levels: reasoningLevels, plus, shield, bars, chevron, client, continueRecord })
         setupConversationHistory()
         setupChatImages(client)
         // The sidebar persists across the session list, chat and new-session routes.

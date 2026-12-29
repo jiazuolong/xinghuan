@@ -265,6 +265,33 @@ test('Antigravity groups variants in effort order and preserves fixed IDs', asyn
     assert.deepEqual([...models[0].supportedReasoningEfforts], ['low', 'high'])
 })
 
+test('Neon handoffs use the same explicit effort as the home form and clear stale choices', async () => {
+    const ui = readFileSync(require.resolve('../desktop/Workbench.js'), 'utf8')
+    const { fillReasoningEfforts, modelSettings, antigravityModels } = runInNewContext(
+        source + '\n' + ui + '\n;({fillReasoningEfforts, modelSettings, antigravityModels})',
+        { Option: class { constructor(label, value) { Object.assign(this, { label, value }) } } })
+    const [neon] = antigravityModels(['high', 'medium', 'low'].map(level => ({ modelId: 'gemini-4-neon-' + level })))
+    const select = { replaceChildren(...items) { this.value = items[0].value } }
+    fillReasoningEfforts(select, 'agy', neon)
+    assert.equal(select.value, 'medium')
+    assert.equal(select.disabled, false)
+    const { client, requests } = fixture({
+        [localCheck]: { exists: { [localFolder.directory]: true } },
+        '/machines/desktop/spawn': { type: 'success', sessionId: 'child' }
+    })
+    await client.spawn(localFolder, 'agy', { parentSessionId: 'source', ...modelSettings('agy', neon.id, select.value) })
+    assert.deepEqual(requests.at(-1)[1], {
+        directory: localFolder.directory, agent: 'agy', sessionType: 'simple', parentSessionId: 'source',
+        model: 'gemini-4-neon', effort: 'medium'
+    })
+    fillReasoningEfforts(select, 'agy', neon, 'low')
+    assert.equal(select.value, 'low')
+    fillReasoningEfforts(select, 'agy', { id: 'fixed' })
+    assert.equal(select.disabled, true)
+    assert.equal(modelSettings('agy', 'fixed', select.value).effort, undefined)
+    assert.equal(modelSettings('codex', 'test', 'high').modelReasoningEffort, 'high')
+})
+
 test('an Antigravity sign-in error overrides a cached catalog', async () => {
     const { client } = fixture({
         '/machines/m/agent-availability': { agents: [{ agent: 'agy', available: true }] },
