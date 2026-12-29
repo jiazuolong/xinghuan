@@ -2,6 +2,11 @@
 // opening request and short, attributable passages outside the recent tail.
 const handoffRoles = { user: '用户', agent: '助手', memory: '项目记忆' }
 
+function taskTitle(instruction) {
+    const text = instruction.trim().replace(/\s+/g, ' ')
+    return text.slice(0, 64).replace(/[\uD800-\uDBFF]$/, '') || '带背景资料的任务'
+}
+
 function handoffExcerpt(text, limit) {
     if (text.length <= limit) return text
     const mark = '\n[…节选…]\n'

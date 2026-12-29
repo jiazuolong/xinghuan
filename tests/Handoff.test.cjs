@@ -7,10 +7,16 @@ const { webcrypto } = require('node:crypto')
 const source = ['TaskClient', 'Handoff', 'SidebarProjects', 'ProjectMemory'].map(name =>
     readFileSync(require.resolve('../desktop/' + name + '.js'), 'utf8')).join('\n')
 const bridge = new EventTarget()
-const { visibleTurns, continuationText, planHandoff, checkNotes, memoryKey, projectMemory } =
-    runInNewContext(source + '\n;({ visibleTurns, continuationText, planHandoff, checkNotes, memoryKey, projectMemory })',
+const { visibleTurns, continuationText, planHandoff, checkNotes, memoryKey, projectMemory, taskTitle } =
+    runInNewContext(source + '\n;({ visibleTurns, continuationText, planHandoff, checkNotes, memoryKey, projectMemory, taskTitle })',
         { window: { chrome: { webview: bridge } }, crypto: webcrypto, setTimeout, clearTimeout })
 const note = text => ({ source: '手动记录', text })
+
+test('a new home handoff title uses the request alone, even with attachments or long Unicode input', () => {
+    assert.equal(taskTitle('  请核对\n  数量。 '), '请核对 数量。')
+    assert.equal(taskTitle('  '), '带背景资料的任务')
+    assert.equal(taskTitle('a'.repeat(63) + '🪐'), 'a'.repeat(63))
+})
 
 test('the report example retains early instructions and both versions of a decision', () => {
     const turns = [['user', '必须保留原始表格，禁止覆盖。'], ['agent', '决定采用 CSV 格式。'],

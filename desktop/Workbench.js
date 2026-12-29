@@ -385,7 +385,7 @@ function startWorkbench(css, logo, local) {
                     status.textContent = '正在创建会话…'
                     const id = await client.spawn(target, agent, settings)
                     // Retain the created session on upload or delivery failure.
-                    current = { id, active: true, metadata: { flavor: agent, machineId: target.machineId,
+                    current = { id, active: true, needsTitle: turns.length > 0, metadata: { flavor: agent, machineId: target.machineId,
                         path: target.directory }, ...settings }
                     record = null
                     session.add(new Option('刚创建的会话', id))
@@ -405,6 +405,12 @@ function startWorkbench(css, logo, local) {
                         await client.configure(current.id, current, settings)
                         Object.assign(current, settings)
                     }
+                }
+                // HAPI derives an unnamed session's title from its first message.
+                // Name a new handoff before sending so notes stay out of the sidebar.
+                if (current.needsTitle && turns.length) {
+                    await client.nameSession(current.id, taskTitle(input.value))
+                    current.needsTitle = false
                 }
                 const attachments = []
                 for (const item of files) {
