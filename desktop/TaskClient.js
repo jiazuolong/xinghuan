@@ -16,7 +16,7 @@ function createTaskClient() {
         return auth.token
     }
 
-    async function fetchApi(path, data, method = data === undefined ? 'GET' : 'POST') {
+    async function fetchApi(path, data, method = data === undefined ? 'GET' : 'POST', signal) {
         const binary = data instanceof Blob
         const token = await (login ??= authenticate().catch(error => {
             login = null
@@ -24,7 +24,7 @@ function createTaskClient() {
         }))
         const response = await fetch(origin + '/api' + path, {
             mode: 'same-origin', redirect: 'error',
-            method,
+            method, signal,
             headers: {
                 Authorization: 'Bearer ' + token,
                 'Content-Type': binary ? 'application/octet-stream' : 'application/json'
@@ -39,8 +39,8 @@ function createTaskClient() {
         return response
     }
 
-    async function request(path, data, message, method) {
-        const response = await fetchApi(path, data, method)
+    async function request(path, data, message, method, signal) {
+        const response = await fetchApi(path, data, method, signal)
         if (!response.ok) throw new Error(message)
         const result = await response.json()
         if (result.success === false || result.type === 'error' || result.ok === false) throw new Error(message)
@@ -250,16 +250,73 @@ function createTaskClient() {
         return { turns, partial }
     }
 
-    async function searchProject(key, query) {
+    // HAPI can omit the middle of long messages from its search indexes.
+    // Walk newest first, stopping at the first match or the known indexed hit.
+    // Unlike handoff previews, search must not sample or skip middle pages.
+    async function searchOriginals(id, query, indexed, signal) {
+        const path = session(id) + '/messages?limit=100'
+        let cursor = ''
+        let beforeAt = Infinity, beforeSeq
+        const failure = '未能完整读取项目对话，请重试。'
+        for (;;) {
+            const { messages, page } = await request(path + cursor, undefined, failure, 'GET', signal)
+            for (let i = messages.length - 1; i >= 0; i--) {
+                const row = messages[i]
+                if (row.sessionId && row.sessionId !== id) throw new Error(failure)
+                if (indexed && row.id === indexed.messageId) return indexed
+                const turn = visibleMessage(row)
+                if (!turn) continue
+                const snippet = searchSnippet(turn[1], query)
+                if (snippet) return {
+                    messageId: row.id, role: turn[0] === 'user' ? 'user' : 'assistant', snippet, fromOriginal: true
+                }
+            }
+            if (page?.hasMore === false) return null
+            const at = page?.nextBeforeAt, seq = page?.nextBeforeSeq
+            if (!Number.isSafeInteger(at) || !Number.isSafeInteger(seq) || at < 0 || seq < 1 ||
+                at > beforeAt || (at === beforeAt && seq >= beforeSeq)) throw new Error(failure)
+            beforeAt = at
+            beforeSeq = seq
+            cursor = '&beforeAt=' + at + '&beforeSeq=' + seq
+        }
+    }
+
+    async function searchProject(key, query, signal) {
+        query = query.trim().replace(/\s+/g, ' ')
+        if (Array.from(query).length < 2) throw new Error('请输入至少两个字符。')
         const matches = s => s.metadata?.machineId && s.metadata.path &&
             sidebarKey(s.metadata.machineId, s.metadata.path) === key
-        const { sessions } = await request('/sessions', undefined, '无法读取项目会话。')
-        const ids = new Set(sessions.filter(matches).map(s => s.id))
-        if (!ids.size) return { results: [] }
-        const { results, hasPotentiallyIncompleteResults } = await request('/sessions/content-search',
-            { query, sessionIds: [...ids], limit: 50 }, '无法搜索项目对话。')
-        return { results: results.filter(r => ids.has(r.session.id) && matches(r.session)),
-            partial: hasPotentiallyIncompleteResults || results.length === 50 }
+        const { sessions } = await request('/sessions', undefined, '无法读取项目会话。', 'GET', signal)
+        const scope = new Map(sessions.filter(matches).map(s => [s.id, s]))
+        const hits = new Map()
+        const batchSize = 50
+
+        // The flag applies to the whole scope. Narrow it before transferring
+        // any history, so a single long session doesn't download the project.
+        async function searchGroup(ids) {
+            const { results, hasPotentiallyIncompleteResults } = await request('/sessions/content-search',
+                { query, sessionIds: ids, limit: batchSize }, '无法搜索项目对话。', 'POST', signal)
+            if (hasPotentiallyIncompleteResults && ids.length > 1) {
+                const mid = Math.floor(ids.length / 2)
+                await searchGroup(ids.slice(0, mid))
+                await searchGroup(ids.slice(mid))
+                return
+            }
+            for (const hit of results) {
+                if (ids.includes(hit.session.id) && matches(hit.session)) hits.set(hit.session.id, hit)
+            }
+            if (hasPotentiallyIncompleteResults) {
+                const id = ids[0]
+                const match = await searchOriginals(id, query, hits.get(id)?.match, signal)
+                if (match) hits.set(id, { session: scope.get(id), match })
+                else hits.delete(id)
+            }
+        }
+
+        const ids = [...scope.keys()]
+        for (let i = 0; i < ids.length; i += batchSize) await searchGroup(ids.slice(i, i + batchSize))
+        const results = [...hits.values()].sort((a, b) => b.session.updatedAt - a.session.updatedAt)
+        return { results }
     }
 
     return { projects, openLocalProject, models, details, readPreviewFile, spawn, resume,
@@ -283,41 +340,60 @@ function readTurns(json) {
     } catch { /* Ordinary message text, not a conversation excerpt. */ }
 }
 
+// Extract prose before the handoff-specific expansion. Search results link to
+// the actual stored message and must never include tool payloads or reasoning.
+function visibleMessage(row) {
+    if (row.invokedAt === null) return
+    const item = row.content?.t === 'plain' ? row.content.c : row.content
+    const value = item?.role ? item : item?.message ?? item?.data?.message ?? item?.payload?.message
+    if (value?.meta?.isTranscriptEcho) return
+    const body = value?.content
+    const data = body?.data
+    if (data?.isMeta || data?.isCompactSummary || data?.isSidechain || data?.error || data?.live) return
+    const role = value?.role
+    if (!['user', 'agent', 'assistant'].includes(role)) return
+    let text
+    if (typeof body === 'string') text = body
+    else if (body?.type === 'text') text = body.text
+    else if (role === 'user') text = body
+    else if (data?.type === 'message') text = data.message
+    else if (data?.type === 'agy_message' && typeof data.content === 'string')
+        text = data.content.replace(/\n*\[Message\]\s+timestamp=[\s\S]*$/, '')
+    else if (data?.type === 'assistant')
+        text = typeof data.message === 'string' ? data.message : data.message?.content
+    if (Array.isArray(text)) text = text.filter(part => part?.type === 'text' && typeof part.text === 'string')
+        .map(part => part.text).join('\n')
+    if (typeof text === 'string' && text.trim()) return [role === 'user' ? 'user' : 'agent', text]
+}
+
+function searchSnippet(text, query) {
+    text = text.replace(/\s+/g, ' ').trim()
+    const index = text.toLowerCase().indexOf(query.toLowerCase())
+    if (index < 0) return
+    let start = Math.max(0, index - 90)
+    let end = Math.min(text.length, index + query.length + 90)
+    if (/[\uDC00-\uDFFF]/.test(text[start])) start--
+    if (/[\uD800-\uDBFF]/.test(text[end - 1])) end++
+    return (start ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '')
+}
+
 function visibleTurns(messages) {
     const turns = []
+    const start = historyIntro + ' `'
     for (const row of messages) {
-        if (row.invokedAt === null) continue
-        const item = row.content?.t === 'plain' ? row.content.c : row.content
-        const value = item?.role ? item : item?.message ?? item?.data?.message ?? item?.payload?.message
-        if (value?.meta?.isTranscriptEcho) continue
-        const body = value?.content
-        let text
-        if (value?.role === 'user') {
-            text = typeof body === 'string' ? body : body?.type === 'text' ? body.text : null
-            const start = historyIntro + ' `'
-            if (row.localId?.startsWith('xh-switch-') && typeof text === 'string' && text.startsWith(start)) {
-                const end = text.indexOf('`\n\n', start.length)
-                const previous = end > 0 && readTurns(text.slice(start.length, end))
-                if (previous) {
-                    // Pinned text belongs to the project and can be edited or
-                    // removed. Never carry a stale copy through a second switch.
-                    turns.push(...previous.filter(([role]) => role !== 'memory'))
-                    text = text.slice(end + 3)
-                }
-            }
-        } else if (value?.role === 'agent') {
-            const data = body?.data
-            if (!data || data.isMeta || data.isCompactSummary || data.isSidechain || data.error) continue
-            if (data.type === 'message') text = data.message
-            if (data.type === 'agy_message' && typeof data.content === 'string')
-                text = data.content.replace(/\n*\[Message\]\s+timestamp=[\s\S]*$/, '')
-            if (data.type === 'assistant') {
-                const parts = typeof data.message === 'string' ? data.message : data.message?.content
-                text = Array.isArray(parts) ? parts.filter(part => part?.type === 'text' && typeof part.text === 'string')
-                    .map(part => part.text).join('\n') : parts
+        const pair = visibleMessage(row)
+        if (!pair) continue
+        let [role, text] = pair
+        if (role === 'user' && row.localId?.startsWith('xh-switch-') && text.startsWith(start)) {
+            const end = text.indexOf('`\n\n', start.length)
+            const previous = end > 0 && readTurns(text.slice(start.length, end))
+            if (previous) {
+                // Never carry old copies of edited or removed project memory.
+                turns.push(...previous.filter(([speaker]) => speaker !== 'memory'))
+                text = text.slice(end + 3)
             }
         }
-        if (typeof text === 'string' && text.trim()) turns.push([value.role, text])
+        if (text.trim()) turns.push([role, text])
     }
     return turns
 }

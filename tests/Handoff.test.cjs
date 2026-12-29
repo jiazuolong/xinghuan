@@ -12,6 +12,37 @@ const { visibleTurns, continuationText, planHandoff, checkNotes, memoryKey, proj
         { window: { chrome: { webview: bridge } }, crypto: webcrypto, setTimeout, clearTimeout })
 const note = text => ({ source: '手动记录', text })
 
+test('original search jumps confirm the requested highlight and preserve valid HAPI counts', () => {
+    const count = { textContent: '—/0' }
+    const label = { title: '图纸', nextElementSibling: count }
+    const mark = { dataset: { hapiSourceMessageId: 'other' } }
+    let observe, url
+    const jump = runInNewContext(source + '\nopenProjectMatch', {
+        URLSearchParams, setTimeout, clearTimeout, location: { pathname: '/sessions/project' },
+        history: { pushState: (_, __, path) => { url = path } },
+        document: { getElementById() {}, querySelector: selector => selector.startsWith('mark') ? mark : label },
+        MutationObserver: class {
+            constructor(callback) { observe = callback }
+            observe() {}
+            disconnect() { observe = null }
+        }
+    })
+    jump('project', { messageId: 'id+1' }, '图纸')
+    assert.equal(observe, undefined)
+    jump('project', { messageId: 'id+1', fromOriginal: true }, '图纸')
+    assert.equal(url, '/sessions/project?messageId=id%2B1&messageQuery=%E5%9B%BE%E7%BA%B8')
+    observe()
+    assert.equal(count.textContent, '—/0')
+    mark.dataset.hapiSourceMessageId = 'id+1'
+    count.textContent = '1/2'
+    observe()
+    assert.equal(count.textContent, '1/2')
+    count.textContent = '—/0'
+    observe()
+    assert.equal(count.textContent, '已定位原文')
+    assert.equal(observe, null)
+})
+
 test('a new home handoff title uses the request alone, even with attachments or long Unicode input', () => {
     assert.equal(taskTitle('  请核对\n  数量。 '), '请核对 数量。')
     assert.equal(taskTitle('  '), '带背景资料的任务')

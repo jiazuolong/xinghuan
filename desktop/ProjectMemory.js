@@ -38,6 +38,32 @@ async function projectMemory(key, notes) {
     })
 }
 
+function openProjectMatch(id, match, term) {
+    const path = '/sessions/' + encodeURIComponent(id)
+    const params = new URLSearchParams({ messageId: match.messageId, messageQuery: term })
+    history.pushState(null, '', path + '?' + params)
+    if (!match.fromOriginal) return
+
+    // HAPI highlights the exact text, but its navigation counter only knows
+    // indexed messages. Confirm the actual highlight before reporting a hit.
+    const observer = new MutationObserver(() => {
+        if (location.pathname !== path) return stop()
+        const label = document.querySelector('[data-testid="search-match-navigation"] span[title]')
+        const count = label?.nextElementSibling
+        if (label?.title !== term || !count?.textContent.startsWith('—/')) return
+        const mark = document.querySelector('mark[data-hapi-source-search-match]')
+        if (mark?.dataset.hapiSourceMessageId !== match.messageId) return
+        stop()
+        count.textContent = '已定位原文'
+    })
+    const timer = setTimeout(stop, 30000)
+    function stop() {
+        observer.disconnect()
+        clearTimeout(timer)
+    }
+    observer.observe(document.getElementById('root'), { childList: true, characterData: true, subtree: true })
+}
+
 async function openProjectMemory(client, source, onSave, onAttach) {
     if (document.querySelector('.xh-memory-dialog')) return
     const dialog = document.createElement('dialog')
@@ -67,7 +93,7 @@ async function openProjectMemory(client, source, onSave, onAttach) {
     const close = find('.xh-close')
     const attach = find('.xh-attach-notes')
     attach.onclick = () => { onAttach(notes); dialog.close('attached') }
-    let key, notes, session, active, revision = 0, changed = false, writing = false
+    let key, notes, session, active, searchRequest, revision = 0, changed = false, writing = false
     const canJump = !document.querySelector('.xh-switch-dialog:not(.xh-memory-dialog)')
     const route = location.pathname
     const leave = () => { if (route !== location.pathname) dialog.close() }
@@ -78,6 +104,7 @@ async function openProjectMemory(client, source, onSave, onAttach) {
         if (!writing && !editor.hidden) endEdit()
     }
     dialog.onclose = () => {
+        searchRequest?.abort()
         navigation.removeEventListener('currententrychange', leave)
         dialog.remove()
         if (changed && dialog.returnValue !== 'attached' && route === location.pathname) onSave?.(notes)
@@ -86,6 +113,7 @@ async function openProjectMemory(client, source, onSave, onAttach) {
     dialog.showModal()
 
     function select(tab, hint) {
+        searchRequest?.abort()
         active = tab
         for (const item of tabs.children) item.setAttribute('aria-pressed', item === tab)
         form.hidden = tab !== search
@@ -136,7 +164,7 @@ async function openProjectMemory(client, source, onSave, onAttach) {
     editor.querySelector('button').onclick = endEdit
     add.onclick = () => edit({ source: '手动记录', text: '' })
 
-    function item(note, index, link) {
+    function item(note, index, jump) {
         const card = document.createElement('article')
         const heading = document.createElement('div')
         const title = document.createElement('span')
@@ -151,8 +179,8 @@ async function openProjectMemory(client, source, onSave, onAttach) {
             heading.append(button)
             return button
         }
-        if (link && canJump)
-            action('查看原文', () => { dialog.close(); history.pushState(null, '', link) })
+        if (jump && canJump)
+            action('查看原文', () => { dialog.close(); jump() })
         if (index !== undefined) {
             action('编辑', () => edit(note, index))
             const remove = action('移除', () => {
@@ -193,27 +221,26 @@ async function openProjectMemory(client, source, onSave, onAttach) {
         }
     }
     search.onclick = () => {
-        select(search, '按关键词查找，每个会话显示一条匹配摘录。')
+        select(search, '输入至少两个字符，每个会话显示最近一条匹配摘录。')
         query.focus()
     }
     form.onsubmit = async event => {
         event.preventDefault()
         const term = query.value.trim()
         if (!term) return
-        const ticket = select(search, '正在搜索…')
+        const ticket = select(search, '正在搜索项目并核对长消息…')
+        searchRequest = new AbortController()
         try {
-            const { results, partial } = await client.searchProject(key, term)
+            const { results } = await client.searchProject(key, term, searchRequest.signal)
             if (ticket !== revision) return
-            status.textContent = '找到 ' + results.length + ' 个会话。' + (partial ? '结果可能不完整。' : '') +
-                '固定前请核对摘录。'
+            status.textContent = '找到 ' + results.length + ' 个会话。固定前请核对摘录。'
             for (const { session: hit, match } of results) {
                 const speaker = match.role === 'user' ? '用户' : '助手'
-                const params = new URLSearchParams({ messageId: match.messageId, messageQuery: term })
                 item({ source: speaker + '摘录 · ' + title(hit), text: match.snippet }, undefined,
-                    '/sessions/' + encodeURIComponent(hit.id) + '?' + params)
+                    () => openProjectMatch(hit.id, match, term))
             }
         } catch (e) {
-            if (ticket === revision) status.textContent = e.message
+            if (ticket === revision && !searchRequest.signal.aborted) status.textContent = e.message
         }
     }
     try {

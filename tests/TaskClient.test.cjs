@@ -118,6 +118,106 @@ test('search sends only this project’s session IDs and rechecks the result sco
     assert.equal(requests.length, 3)
 })
 
+const searchKey = sidebarKey('m', '/work')
+const searchSession = (id, updatedAt = 1) => ({ id, updatedAt, metadata: { machineId: 'm', path: '/work' } })
+const incomplete = { results: [], hasPotentiallyIncompleteResults: true }
+const originals = '/sessions/long/messages?limit=100'
+
+test('two-character search checks only affected sessions and prefers a newer unindexed match', async () => {
+    const long = searchSession('long', 2)
+    const short = searchSession('short')
+    const foreign = { id: 'foreign', metadata: { machineId: 'outside', path: '/work' } }
+    const { client, requests } = fixture({
+        '/sessions': { sessions: [short, foreign, long] },
+        '/sessions/content-search': ({ body }) => {
+            const { sessionIds } = JSON.parse(body)
+            assert.ok(!sessionIds.includes('foreign'))
+            return Response.json({
+                hasPotentiallyIncompleteResults: sessionIds.includes('long'),
+                results: [long, short, foreign].map(session => ({ session, match: { messageId: 'old' } }))
+            })
+        },
+        [originals]: {
+            messages: [
+                { id: 'old', content: { role: 'user', content: '图纸' } },
+                { id: 'new', content: { role: 'user', content: { type: 'text',
+                    text: 'a'.repeat(20000) + '🟢'.repeat(46) + '图纸编号' + '🟢'.repeat(46) + 'b'.repeat(20000) } } }
+            ],
+            page: { hasMore: true }
+        }
+    })
+    const { results } = await client.searchProject(searchKey, ' 图纸 ')
+    assert.deepEqual(Array.from(results, r => [r.session.id, r.match.messageId]), [['long', 'new'], ['short', 'old']])
+    assert.equal(results[0].match.fromOriginal, true)
+    assert.equal(results[1].match.fromOriginal, undefined)
+    assert.equal(results[0].match.role, 'user')
+    assert.match(results[0].match.snippet, /^….*图纸编号.*…$/)
+    assert.ok(results[0].match.snippet.length < 190)
+    assert.doesNotMatch(results[0].match.snippet, /[\uD800-\uDFFF]/u)
+    assert.deepEqual(requests.filter(([path]) => path.includes('/messages')).map(([path]) => path), [originals])
+})
+
+test('search reads past the handoff page budget and links to assistant prose, excluding hidden output', async () => {
+    const routes = { '/sessions': { sessions: [searchSession('long')] }, '/sessions/content-search': incomplete }
+    let path = originals
+    for (let seq = 6; seq > 1; seq--) {
+        routes[path] = { messages: [], page: { hasMore: true, nextBeforeAt: 100, nextBeforeSeq: seq } }
+        path = originals + '&beforeAt=100&beforeSeq=' + seq
+    }
+    const agent = data => ({ content: { role: 'agent', content: { type: 'output', data } } })
+    routes[path] = { messages: [
+        { id: 'correct', ...agent({ type: 'agy_message', content: '正文'.repeat(2000) + '施工日志' + '正文'.repeat(2000) }) },
+        agent({ type: 'reasoning', message: '施工' }),
+        agent({ type: 'tool-call', message: '施工' }),
+        agent({ type: 'message', live: true, message: '施工' }),
+        agent({ type: 'message', isMeta: true, message: '施工' }),
+        { invokedAt: null, content: { role: 'user', content: '施工' } }
+    ], page: { hasMore: false } }
+    const { client } = fixture(routes)
+    const { results } = await client.searchProject(searchKey, '施工')
+    assert.equal(results.length, 1)
+    assert.equal(results[0].match.messageId, 'correct')
+    assert.equal(results[0].match.role, 'assistant')
+    assert.match(results[0].match.snippet, /施工日志/)
+    assert.equal((await client.searchProject(searchKey, '空白')).results.length, 0)
+})
+
+test('complete indexed results are batched by session without dropping matches after the first 50', async () => {
+    const sessions = Array.from({ length: 103 }, (_, i) => searchSession(String(i), i + 1))
+    const { client, requests } = fixture({
+        '/sessions': { sessions },
+        '/sessions/content-search': ({ body }) => {
+            const { sessionIds, limit } = JSON.parse(body)
+            assert.ok(sessionIds.length <= limit)
+            return Response.json({ results: sessionIds.map(id => ({ session: sessions[Number(id)] })) })
+        }
+    })
+    const { results } = await client.searchProject(searchKey, '图纸')
+    assert.equal(results.length, 103)
+    assert.equal(results[0].session.id, '102')
+    assert.equal(requests.length, 4)
+})
+
+test('a broken search cursor, read failure or cancellation cannot be reported as zero matches', async () => {
+    const controller = new AbortController()
+    const page = { messages: [], page: { hasMore: true, nextBeforeAt: 1, nextBeforeSeq: 1 } }
+    const next = originals + '&beforeAt=1&beforeSeq=1'
+    const routes = {
+        '/sessions': { sessions: [searchSession('long')] }, '/sessions/content-search': incomplete,
+        [originals]: page, [next]: page
+    }
+    const { client } = fixture(routes)
+    await assert.rejects(client.searchProject(searchKey, '图纸'), /完整读取/)
+    routes[next] = () => Response.json({}, { status: 503 })
+    await assert.rejects(client.searchProject(searchKey, '图纸'), /完整读取/)
+    routes[next] = ({ signal }) => {
+        assert.equal(signal, controller.signal)
+        controller.abort()
+        signal.throwIfAborted()
+    }
+    await assert.rejects(client.searchProject(searchKey, '图纸', controller.signal), { name: 'AbortError' })
+})
+
 function fixture(routes = {}) {
     const requests = []
     const client = runInNewContext(source + '\ncreateTaskClient()', {
