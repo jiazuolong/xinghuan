@@ -1,1 +1,3 @@
 server/agy text eol=lf
+server/hapi/*.patch text eol=lf
+server/hapi/LICENSE text eol=lf

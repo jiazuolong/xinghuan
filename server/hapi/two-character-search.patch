@@ -1,0 +1,439 @@
+diff --git a/hub/src/store/messageContentSearch.test.ts b/hub/src/store/messageContentSearch.test.ts
+index e92c494..51858e4 100644
+--- a/hub/src/store/messageContentSearch.test.ts
++++ b/hub/src/store/messageContentSearch.test.ts
+@@ -374,7 +374,7 @@ describe('message content search', () => {
+             .toMatchObject({ hasPotentiallyIncompleteResults: true })
+     })
+
+-    it('reports incomplete coverage for two-character searches outside the short index', () => {
++    it('checks two-character matches outside the short index without double counting', () => {
+         const store = new Store(':memory:')
+         const session = makeSession(store, 'short-index-coverage')
+         const middleOnly = `${'head '.repeat(700)}middle-only-qzx ${'tail '.repeat(700)}`
+@@ -383,15 +383,16 @@ describe('message content search', () => {
+             content: { type: 'text', text: middleOnly }
+         })
+
+-        // Three-character queries use the complete bounded FTS text, while
+-        // the two-character path only sees the short index's head and tail.
++        // The FTS content is complete even though the short index is bounded.
+         expect(store.messages.searchContent('qzx', 'default'))
+             .toMatchObject([{ sessionId: session.id, truncated: false }])
+         expect(store.messages.searchContentInSession('qzx', 'default', session.id))
+             .toMatchObject({ hasPotentiallyIncompleteResults: false })
+-        expect(store.messages.searchContent('qz', 'default')).toEqual([])
++        expect(store.messages.searchContent('qz', 'default'))
++            .toMatchObject([{ sessionId: session.id, truncated: false }])
++        expect(store.messages.hasPotentiallyIncompleteContent('default', 'qz')).toBe(false)
+         expect(store.messages.searchContentInSession('qz', 'default', session.id))
+-            .toMatchObject({ matches: [], hasPotentiallyIncompleteResults: true })
++            .toMatchObject({ total: 1, hasPotentiallyIncompleteResults: false })
+
+         const tailMatch = `${'head '.repeat(700)}middle-only-rty ${'tail '.repeat(700)}zz`
+         store.messages.addMessage(session.id, {
+@@ -399,7 +400,39 @@ describe('message content search', () => {
+             content: { type: 'text', text: tailMatch }
+         })
+         expect(store.messages.searchContent('zz', 'default'))
+-            .toMatchObject([{ sessionId: session.id, truncated: true }])
++            .toMatchObject([{ sessionId: session.id, truncated: false }])
++        expect(store.messages.searchContentInSession('zz', 'default', session.id).total).toBe(1)
++    })
++
++    it('finds two characters beyond both indexes and orders and counts original messages', () => {
++        const store = new Store(':memory:')
++        const session = makeSession(store, 'long-content')
++        const other = makeSession(store, 'long-other', 'other')
++        const padding = '甲'.repeat(20_000)
++        const long = padding + '松塔🪐🌙' + padding
++        const user = (text: string) => ({ role: 'user', content: { type: 'text', text } })
++        store.messages.addMessage(session.id, user('松塔'))
++        store.messages.addMessage(session.id, {
++            role: 'agent', content: { type: 'output', data: { type: 'agy_message', content: long } }
++        })
++        store.messages.addMessage(session.id, user(long))
++        store.messages.addMessage(other.id, user(long))
++
++        const rows = store.messages.searchContent('松塔', 'default')
++        expect(rows).toMatchObject([{ sessionId: session.id, role: 'user', seq: 3, truncated: false }])
++        expect(rows[0]!.snippet).toContain('松塔🪐🌙')
++        expect(rows[0]!.snippet.length).toBeLessThan(190)
++        expect(store.messages.searchContent('🪐🌙', 'default', 1, [session.id])).toHaveLength(1)
++        expect(store.messages.searchContent('松塔', 'default', 1, [other.id])).toEqual([])
++        expect(store.messages.searchContent('松塔', 'default', 1, [])).toEqual([])
++        expect(store.messages.searchContentInSession('松塔', 'default', other.id).total).toBe(0)
++        expect(store.messages.searchContentInSession('松塔', 'default', session.id, 2)).toMatchObject({
++            matches: [{ seq: 3, role: 'user' }, { seq: 2, role: 'assistant' }],
++            total: 3,
++            hasPotentiallyIncompleteResults: false
++        })
++        expect(store.messages.searchContentInSession('未见', 'default', session.id))
++            .toEqual({ matches: [], total: 0, hasPotentiallyIncompleteResults: false })
+     })
+
+     it('defers live stream snapshots until the explicit terminal snapshot', () => {
+diff --git a/hub/src/store/messageContentSearch.ts b/hub/src/store/messageContentSearch.ts
+index 150c69e..fd9cb57 100644
+--- a/hub/src/store/messageContentSearch.ts
++++ b/hub/src/store/messageContentSearch.ts
+@@ -80,7 +80,6 @@ type DbSearchRow = {
+     snippet?: string | null
+     searchable_text?: string
+     is_truncated?: number | string | boolean
+-    short_index_truncated?: number | string | boolean
+ }
+
+ type DbSearchLookupRow = {
+@@ -212,7 +211,8 @@ export function hasPotentiallyIncompleteMessageContent(
+     ensureMessageContentSearchTable(db)
+     const normalizedQuery = normalizeSearchQuery(query)
+     const queryLength = [...normalizedQuery].length
+-    if (queryLength < MIN_INDEXED_QUERY_LENGTH) return false
++    // Two-character searches also check every truncated row.
++    if (queryLength <= MIN_INDEXED_QUERY_LENGTH) return false
+     const scopedSessionIds = sessionIds === undefined
+         ? undefined
+         : [...new Set(sessionIds.map((sessionId) => sessionId.trim()).filter(Boolean))]
+@@ -232,12 +232,9 @@ export function hasPotentiallyIncompleteMessageContent(
+             ON f.rowid = lookup.search_rowid
+         INNER JOIN sessions AS s
+             ON s.id = f.session_id AND s.namespace = ?
+-        WHERE (
+-            lookup.is_truncated = 1
+-            OR (? = 2 AND lookup.short_index_truncated = 1)
+-        )${sessionScope}
++        WHERE lookup.is_truncated = 1${sessionScope}
+         LIMIT 1
+-    `).get(namespace, queryLength, ...sessionScopeParams) as { found?: number } | undefined
++    `).get(namespace, ...sessionScopeParams) as { found?: number } | undefined
+     return row?.found === 1
+ }
+
+@@ -765,13 +762,12 @@ function escapeFtsPhrase(query: string): string {
+     return `"${query.replaceAll('"', '""')}"`
+ }
+
+-function makeLikeSnippet(text: string, query: string): string {
+-    const lowerText = text.toLocaleLowerCase()
+-    const lowerQuery = query.toLocaleLowerCase()
+-    const matchAt = lowerText.indexOf(lowerQuery)
++function makeLikeSnippet(text: string, query: string, matchAt: number): string {
+     const radius = 90
+-    const start = matchAt < 0 ? 0 : Math.max(0, matchAt - radius)
+-    const end = Math.min(text.length, (matchAt < 0 ? 0 : matchAt) + query.length + radius)
++    let start = Math.max(0, matchAt - radius)
++    let end = Math.min(text.length, matchAt + query.length + radius)
++    if (text.charCodeAt(start) >= 0xdc00 && text.charCodeAt(start) <= 0xdfff) start--
++    if (text.charCodeAt(end - 1) >= 0xd800 && text.charCodeAt(end - 1) <= 0xdbff) end++
+     const prefix = start > 0 ? '…' : ''
+     const suffix = end < text.length ? '…' : ''
+     return `${prefix}${text.slice(start, end)}${suffix}`.replace(/\s+/g, ' ').trim()
+@@ -781,6 +777,77 @@ function isSqlTrue(value: unknown): boolean {
+     return value === true || value === 1 || value === '1'
+ }
+
++// The short index is deliberately bounded. Union by row ID so that a head
++// hit is never counted twice. Rank before reading text, but apply the result
++// limit only after verifying the original and deduplicating global hits.
++function searchTwoCharacters(
++    db: Database,
++    query: string,
++    namespace: string,
++    limit: number,
++    serializedSessionIds: string | undefined,
++    inSession: boolean
++): SessionMessageContentSearchResult {
++    const scope = serializedSessionIds === undefined
++        ? ''
++        : ' AND f.session_id IN (SELECT value FROM json_each(?))'
++    const candidates = db.prepare(`
++        WITH candidates(search_rowid) AS (
++            SELECT search_rowid FROM ${MESSAGE_CONTENT_SEARCH_SHORT_TABLE} WHERE gram = ?
++            UNION
++            SELECT search_rowid FROM ${MESSAGE_CONTENT_SEARCH_LOOKUP_TABLE} WHERE short_index_truncated = 1
++            UNION
++            SELECT search_rowid FROM ${MESSAGE_CONTENT_SEARCH_LOOKUP_TABLE} WHERE is_truncated = 1
++        )
++        SELECT f.rowid AS search_rowid, f.message_id, f.session_id, f.role, f.seq,
++               f.created_at, lookup.is_truncated
++        FROM candidates AS c
++        JOIN ${MESSAGE_CONTENT_SEARCH_LOOKUP_TABLE} AS lookup ON lookup.search_rowid = c.search_rowid
++        JOIN ${MESSAGE_CONTENT_SEARCH_TABLE} AS f ON f.rowid = c.search_rowid
++        JOIN sessions AS s ON s.id = f.session_id
++        WHERE s.namespace = ?${scope}
++        ORDER BY s.updated_at DESC, CAST(f.seq AS INTEGER) DESC,
++                 CAST(f.created_at AS INTEGER) DESC, f.message_id DESC
++    `)
++    const indexed = db.prepare(`SELECT searchable_text FROM ${MESSAGE_CONTENT_SEARCH_TABLE} WHERE rowid = ?`)
++    const original = db.prepare('SELECT content FROM messages WHERE id = ? AND session_id = ? AND invoked_at IS NOT NULL')
++    const needle = query.toLocaleLowerCase()
++    const params = serializedSessionIds === undefined ? [] : [serializedSessionIds]
++    const matches: MessageContentSearchMatch[] = []
++    const seen = new Set<string>()
++    let total = 0
++    for (const row of candidates.iterate(needle, namespace, ...params) as Iterable<DbSearchRow & DbSearchLookupRow>) {
++        if (!inSession && seen.has(row.session_id)) continue
++        let text: string | undefined
++        if (isSqlTrue(row.is_truncated)) {
++            // Only a truncated FTS row needs decoding and Markdown rendering.
++            const source = original.get(row.message_id, row.session_id) as Pick<DbMessageRow, 'content'> | null
++            if (source) text = extractSearchableMessageText(decodeMessageContent(source.content))?.text
++        } else {
++            text = (indexed.get(row.search_rowid) as Pick<DbSearchRow, 'searchable_text'>).searchable_text
++        }
++        if (!text) continue
++        const matchAt = text.toLocaleLowerCase().indexOf(needle)
++        if (matchAt < 0) continue
++        total++
++        if (matches.length === limit) continue
++        matches.push({
++            sessionId: row.session_id,
++            messageId: row.message_id,
++            role: row.role,
++            seq: Number(row.seq),
++            createdAt: Number(row.created_at),
++            snippet: makeLikeSnippet(text, query, matchAt),
++            truncated: false
++        })
++        if (!inSession) {
++            seen.add(row.session_id)
++            if (matches.length === limit) break
++        }
++    }
++    return { matches, total, hasPotentiallyIncompleteResults: false }
++}
++
+ export function searchMessageContent(
+     db: Database,
+     query: string,
+@@ -803,82 +870,47 @@ export function searchMessageContent(
+         ? undefined
+         : serializeContentSearchSessionIds(scopedSessionIds)
+     if (serializedSessionIds === null) return []
++    if (queryLength === MIN_INDEXED_QUERY_LENGTH) {
++        return searchTwoCharacters(db, normalizedQuery, namespace, safeLimit, serializedSessionIds, false).matches
++    }
+     const sessionScope = scopedSessionIds === undefined
+         ? ''
+         : ' AND f.session_id IN (SELECT value FROM json_each(?))'
+     const sessionScopeParams: string[] = serializedSessionIds === undefined ? [] : [serializedSessionIds]
+-    const useShortIndex = queryLength === MIN_INDEXED_QUERY_LENGTH
+-    const rows = useShortIndex
+-        ? db.prepare(`
+-            WITH ranked_matches AS (
+-                SELECT
+-                    f.rowid AS search_rowid,
+-                    f.message_id,
+-                    f.session_id,
+-                    f.role,
+-                    f.seq,
+-                    f.created_at,
+-                    f.searchable_text,
+-                    s.updated_at,
+-                    ROW_NUMBER() OVER (
+-                        PARTITION BY f.session_id
+-                        ORDER BY CAST(f.seq AS INTEGER) DESC,
+-                                 CAST(f.created_at AS INTEGER) DESC,
+-                                 f.message_id DESC
+-                    ) AS session_rank
+-                FROM ${MESSAGE_CONTENT_SEARCH_TABLE} AS f
+-                INNER JOIN ${MESSAGE_CONTENT_SEARCH_SHORT_TABLE} AS short
+-                    ON short.search_rowid = f.rowid AND short.gram = ?
+-                INNER JOIN ${MESSAGE_CONTENT_SEARCH_LOOKUP_TABLE} AS lookup
+-                    ON lookup.search_rowid = f.rowid
+-                INNER JOIN sessions AS s
+-                    ON s.id = f.session_id AND s.namespace = ?
+-                WHERE 1 = 1${sessionScope}
+-            )
+-            SELECT ranked.message_id, ranked.session_id, ranked.role, ranked.seq,
+-                   ranked.created_at, ranked.searchable_text, lookup.is_truncated,
+-                   lookup.short_index_truncated
+-            FROM ranked_matches AS ranked
+-            INNER JOIN ${MESSAGE_CONTENT_SEARCH_LOOKUP_TABLE} AS lookup
+-                ON lookup.search_rowid = ranked.search_rowid
+-            WHERE session_rank = 1
+-            ORDER BY updated_at DESC, CAST(seq AS INTEGER) DESC
+-            LIMIT ?
+-        `).all(normalizedQuery.toLocaleLowerCase(), namespace, ...sessionScopeParams, safeLimit) as DbSearchRow[]
+-        : db.prepare(`
+-            WITH ranked_matches AS (
+-                SELECT
+-                    f.rowid AS search_rowid,
+-                    f.message_id,
+-                    f.session_id,
+-                    f.role,
+-                    f.seq,
+-                    f.created_at,
+-                    s.updated_at,
+-                    ROW_NUMBER() OVER (
+-                        PARTITION BY f.session_id
+-                        ORDER BY CAST(f.seq AS INTEGER) DESC,
+-                                 CAST(f.created_at AS INTEGER) DESC,
+-                                 f.message_id DESC
+-                    ) AS session_rank
+-                FROM ${MESSAGE_CONTENT_SEARCH_TABLE} AS f
+-                INNER JOIN sessions AS s
+-                    ON s.id = f.session_id AND s.namespace = ?
+-                WHERE ${MESSAGE_CONTENT_SEARCH_TABLE} MATCH ?${sessionScope}
+-            )
+-            SELECT ranked.message_id, ranked.session_id, ranked.role, ranked.seq, ranked.created_at,
+-                   snippet(${MESSAGE_CONTENT_SEARCH_TABLE}, 0, '', '', '…', 24) AS snippet,
+-                   lookup.is_truncated, lookup.short_index_truncated
+-            FROM ranked_matches AS ranked
+-            INNER JOIN ${MESSAGE_CONTENT_SEARCH_TABLE} AS f
+-                ON f.rowid = ranked.search_rowid
+-            INNER JOIN ${MESSAGE_CONTENT_SEARCH_LOOKUP_TABLE} AS lookup
+-                ON lookup.search_rowid = ranked.search_rowid
+-            WHERE ranked.session_rank = 1
+-              AND ${MESSAGE_CONTENT_SEARCH_TABLE} MATCH ?
+-            ORDER BY ranked.updated_at DESC, CAST(ranked.seq AS INTEGER) DESC
+-            LIMIT ?
+-        `).all(namespace, escapeFtsPhrase(normalizedQuery), ...sessionScopeParams, escapeFtsPhrase(normalizedQuery), safeLimit) as DbSearchRow[]
++    const rows = db.prepare(`
++        WITH ranked_matches AS (
++            SELECT
++                f.rowid AS search_rowid,
++                f.message_id,
++                f.session_id,
++                f.role,
++                f.seq,
++                f.created_at,
++                s.updated_at,
++                ROW_NUMBER() OVER (
++                    PARTITION BY f.session_id
++                    ORDER BY CAST(f.seq AS INTEGER) DESC,
++                             CAST(f.created_at AS INTEGER) DESC,
++                             f.message_id DESC
++                ) AS session_rank
++            FROM ${MESSAGE_CONTENT_SEARCH_TABLE} AS f
++            INNER JOIN sessions AS s
++                ON s.id = f.session_id AND s.namespace = ?
++            WHERE ${MESSAGE_CONTENT_SEARCH_TABLE} MATCH ?${sessionScope}
++        )
++        SELECT ranked.message_id, ranked.session_id, ranked.role, ranked.seq, ranked.created_at,
++               snippet(${MESSAGE_CONTENT_SEARCH_TABLE}, 0, '', '', '…', 24) AS snippet,
++               lookup.is_truncated
++        FROM ranked_matches AS ranked
++        INNER JOIN ${MESSAGE_CONTENT_SEARCH_TABLE} AS f
++            ON f.rowid = ranked.search_rowid
++        INNER JOIN ${MESSAGE_CONTENT_SEARCH_LOOKUP_TABLE} AS lookup
++            ON lookup.search_rowid = ranked.search_rowid
++        WHERE ranked.session_rank = 1
++          AND ${MESSAGE_CONTENT_SEARCH_TABLE} MATCH ?
++        ORDER BY ranked.updated_at DESC, CAST(ranked.seq AS INTEGER) DESC
++        LIMIT ?
++    `).all(namespace, escapeFtsPhrase(normalizedQuery), ...sessionScopeParams, escapeFtsPhrase(normalizedQuery), safeLimit) as DbSearchRow[]
+
+     return rows.map((row) => ({
+         sessionId: row.session_id,
+@@ -886,11 +918,8 @@ export function searchMessageContent(
+         role: row.role,
+         seq: Number(row.seq),
+         createdAt: Number(row.created_at),
+-        truncated: isSqlTrue(row.is_truncated)
+-            || (useShortIndex && isSqlTrue(row.short_index_truncated)),
+-        snippet: useShortIndex
+-            ? makeLikeSnippet(row.searchable_text ?? '', normalizedQuery)
+-            : String(row.snippet ?? '').replace(/\s+/g, ' ').trim()
++        truncated: isSqlTrue(row.is_truncated),
++        snippet: String(row.snippet ?? '').replace(/\s+/g, ' ').trim()
+     }))
+ }
+
+@@ -917,55 +946,32 @@ export function searchMessageContentInSession(
+     if (queryLength < MIN_INDEXED_QUERY_LENGTH) {
+         return { matches: [], total: 0, hasPotentiallyIncompleteResults: false }
+     }
+-    const useShortIndex = queryLength === MIN_INDEXED_QUERY_LENGTH
+-    const countRow = useShortIndex
+-        ? db.prepare(`
+-            SELECT COUNT(*) AS count
+-            FROM ${MESSAGE_CONTENT_SEARCH_TABLE} AS f
+-            INNER JOIN ${MESSAGE_CONTENT_SEARCH_SHORT_TABLE} AS short
+-                ON short.search_rowid = f.rowid AND short.gram = ?
+-            INNER JOIN sessions AS s
+-                ON s.id = f.session_id AND s.namespace = ?
+-            WHERE f.session_id = ?
+-        `).get(normalizedQuery.toLocaleLowerCase(), namespace, sessionId) as { count: number | string }
+-        : db.prepare(`
+-            SELECT COUNT(*) AS count
+-            FROM ${MESSAGE_CONTENT_SEARCH_TABLE} AS f
+-            INNER JOIN sessions AS s
+-                ON s.id = f.session_id AND s.namespace = ?
+-            WHERE f.session_id = ?
+-              AND ${MESSAGE_CONTENT_SEARCH_TABLE} MATCH ?
+-        `).get(namespace, sessionId, escapeFtsPhrase(normalizedQuery)) as { count: number | string }
+-
+-    const rows = useShortIndex
+-        ? db.prepare(`
+-            SELECT f.message_id, f.session_id, f.role, f.seq, f.created_at, f.searchable_text,
+-                   lookup.is_truncated, lookup.short_index_truncated
+-            FROM ${MESSAGE_CONTENT_SEARCH_TABLE} AS f
+-            INNER JOIN ${MESSAGE_CONTENT_SEARCH_SHORT_TABLE} AS short
+-                ON short.search_rowid = f.rowid AND short.gram = ?
+-            INNER JOIN ${MESSAGE_CONTENT_SEARCH_LOOKUP_TABLE} AS lookup
+-                ON lookup.search_rowid = f.rowid
+-            INNER JOIN sessions AS s
+-                ON s.id = f.session_id AND s.namespace = ?
+-            WHERE f.session_id = ?
+-            ORDER BY CAST(f.seq AS INTEGER) DESC
+-            LIMIT ?
+-        `).all(normalizedQuery.toLocaleLowerCase(), namespace, sessionId, safeLimit) as DbSearchRow[]
+-        : db.prepare(`
+-            SELECT f.message_id, f.session_id, f.role, f.seq, f.created_at,
+-                   snippet(${MESSAGE_CONTENT_SEARCH_TABLE}, 0, '', '', '…', 24) AS snippet,
+-                   lookup.is_truncated, lookup.short_index_truncated
+-            FROM ${MESSAGE_CONTENT_SEARCH_TABLE} AS f
+-            INNER JOIN ${MESSAGE_CONTENT_SEARCH_LOOKUP_TABLE} AS lookup
+-                ON lookup.search_rowid = f.rowid
+-            INNER JOIN sessions AS s
+-                ON s.id = f.session_id AND s.namespace = ?
+-            WHERE f.session_id = ?
+-              AND ${MESSAGE_CONTENT_SEARCH_TABLE} MATCH ?
+-            ORDER BY CAST(f.seq AS INTEGER) DESC
+-            LIMIT ?
+-        `).all(namespace, sessionId, escapeFtsPhrase(normalizedQuery), safeLimit) as DbSearchRow[]
++    if (queryLength === MIN_INDEXED_QUERY_LENGTH) {
++        return searchTwoCharacters(db, normalizedQuery, namespace, safeLimit, JSON.stringify([sessionId]), true)
++    }
++    const countRow = db.prepare(`
++        SELECT COUNT(*) AS count
++        FROM ${MESSAGE_CONTENT_SEARCH_TABLE} AS f
++        INNER JOIN sessions AS s
++            ON s.id = f.session_id AND s.namespace = ?
++        WHERE f.session_id = ?
++          AND ${MESSAGE_CONTENT_SEARCH_TABLE} MATCH ?
++    `).get(namespace, sessionId, escapeFtsPhrase(normalizedQuery)) as { count: number | string }
++
++    const rows = db.prepare(`
++        SELECT f.message_id, f.session_id, f.role, f.seq, f.created_at,
++               snippet(${MESSAGE_CONTENT_SEARCH_TABLE}, 0, '', '', '…', 24) AS snippet,
++               lookup.is_truncated
++        FROM ${MESSAGE_CONTENT_SEARCH_TABLE} AS f
++        INNER JOIN ${MESSAGE_CONTENT_SEARCH_LOOKUP_TABLE} AS lookup
++            ON lookup.search_rowid = f.rowid
++        INNER JOIN sessions AS s
++            ON s.id = f.session_id AND s.namespace = ?
++        WHERE f.session_id = ?
++          AND ${MESSAGE_CONTENT_SEARCH_TABLE} MATCH ?
++        ORDER BY CAST(f.seq AS INTEGER) DESC
++        LIMIT ?
++    `).all(namespace, sessionId, escapeFtsPhrase(normalizedQuery), safeLimit) as DbSearchRow[]
+
+     return {
+         matches: rows.map((row) => ({
+@@ -974,11 +980,8 @@ export function searchMessageContentInSession(
+             role: row.role,
+             seq: Number(row.seq),
+             createdAt: Number(row.created_at),
+-            truncated: isSqlTrue(row.is_truncated)
+-                || (useShortIndex && isSqlTrue(row.short_index_truncated)),
+-            snippet: useShortIndex
+-                ? makeLikeSnippet(row.searchable_text ?? '', normalizedQuery)
+-                : String(row.snippet ?? '').replace(/\s+/g, ' ').trim()
++            truncated: isSqlTrue(row.is_truncated),
++            snippet: String(row.snippet ?? '').replace(/\s+/g, ' ').trim()
+         })),
+         total: Number(countRow?.count ?? 0),
+         hasPotentiallyIncompleteResults: hasPotentiallyIncompleteMessageContent(
