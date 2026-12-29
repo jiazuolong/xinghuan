@@ -37,6 +37,9 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 New-Item -ItemType Directory -Force -Path "$stage\Background" | Out-Null
 & $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ "/out:$stage\Background\git.exe" BackgroundGit.cs
 if ($LASTEXITCODE) { throw 'Background Git launcher compilation failed' }
+New-Item -ItemType Directory -Force -Path "$stage\Antigravity" | Out-Null
+& $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ /reference:System.Web.Extensions.dll "/out:$stage\Antigravity\agy.exe" Antigravity.cs
+if ($LASTEXITCODE) { throw 'Antigravity launcher compilation failed' }
 & $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ /win32icon:Workbench.ico `
     /win32manifest:app.manifest "/out:$stage\HapiWorkbench.exe" /reference:Microsoft.VisualBasic.dll `
     /reference:System.Web.Extensions.dll /reference:System.Security.dll "/reference:$stage\$core" "/reference:$stage\$forms" `

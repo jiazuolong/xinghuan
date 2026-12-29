@@ -125,7 +125,9 @@ $expected = @('runner', 'start-sync') + @(foreach ($path in $roots) { '--workspa
 $line = if ($state) {
     (Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $($state.pid)" -Property CommandLine).CommandLine
 }
-if (!$state -or $line -cnotmatch '\srunner\s+start-sync(?:\s|$)' -or ($state.startedWithArgv -join '|') -ne ($expected -join '|')) {
+$agy = (Get-Command agy.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+$agentUpdated = $state -and $agy -and (Get-Process -Id $state.pid).StartTime -lt (Get-Item -LiteralPath "$PSScriptRoot\Antigravity\agy.exe").LastWriteTime
+if (!$state -or $agentUpdated -or $line -cnotmatch '\srunner\s+start-sync(?:\s|$)' -or ($state.startedWithArgv -join '|') -ne ($expected -join '|')) {
     if ($state) {
         $runner = Get-Process -Id $state.pid
         if ($state.httpPort -eq $port -or [LocalListener]::Owner($state.httpPort) -ne $runner.Id -or
@@ -137,6 +139,10 @@ if (!$state -or $line -cnotmatch '\srunner\s+start-sync(?:\s|$)' -or ($state.sta
     # Only the dedicated Runner and its children use the windowless Git entry point.
     $env:XINGHUAN_GIT = (Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     if ($env:XINGHUAN_GIT) { $env:Path = "$PSScriptRoot\Background;$env:Path" }
+    if ($agy) {
+        $env:XINGHUAN_AGY = $agy
+        $env:Path = "$PSScriptRoot\Antigravity;$env:Path"
+    }
     $flags = Get-RunnerLaunchArguments $expected
     $launched = Start-Process -FilePath $hapi -ArgumentList $flags -PassThru `
         -WorkingDirectory $workspace -WindowStyle Hidden `

@@ -106,6 +106,8 @@ codex login status
 
 首次读取 Claude Code 模型时，后台查询可能超过 Hub 每次等待的 8 秒。星环会自动继续等待，最多再请求 3 次模型列表。若仍提示超时，可稍后点 **重试**。这个过程不会创建会话或发送消息。
 
+本机 Antigravity 会话启动或恢复时，若网络超时导致未返回模型列表，切换模型可能报 `Unknown model ID`。星环只在缺少模型列表且报错型号与请求一致时，等待 12 秒后原样重试一次模型切换。不会重复提交消息或改变推理档位。如果模型列表已返回或再次切换失败，原始错误会显示在会话里。此处理仅用于本机专用 Runner，不修改系统 PATH 和远程工作台。
+
 若提示找不到代理，请确认对应命令在运行 Runner 的用户环境中可用。若安装改变了 PATH，请等当前任务结束后重启相应 Runner。安装包不包含代理凭据。
 
 ## 可选的远程工作台
@@ -119,6 +121,8 @@ codex login status
 ## 验收
 
 构建后，在安装了 Git 的 Windows 电脑上运行 `powershell.exe -NoProfile -File .\tests\LocalLauncher.ps1`，核对端口归属和 Git 的输入、输出及退出码。
+
+运行 `node --test tests/Antigravity.cjs` 离线验证构建出的 Antigravity 启动器，覆盖模型列表加载失败、切换重试、错误透传和消息发送次数。
 
 运行 `powershell.exe -NoProfile -File .\tests\ProjectMemory.ps1` 验证加密存储、重启读取及本机和远程隔离。用 Node.js 运行 `node --test tests/*.test.cjs`，离线检查交接筛选、搜索范围、代理模型列表、会话设置请求、任务状态、图片预览和侧栏项目恢复。以下步骤用于验证桌面交互和真实运行环境。
 
