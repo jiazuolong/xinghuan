@@ -79,7 +79,17 @@ function setupChat({ agents, icon, modeNames, levels, plus, shield, bars, chevro
         switcher.setAttribute('aria-haspopup', 'dialog')
         switcher.innerHTML = icon('M3 7h17l-4-4M21 17H4l4 4') + '切换模型 / 代理'
         switcher.onclick = () => openSessionSwitch(client, agents)
-        title.parentElement.after(switcher)
+        const memory = document.createElement('button')
+        memory.type = 'button'
+        memory.className = 'xh-memory'
+        memory.title = '项目记忆'
+        memory.setAttribute('aria-haspopup', 'dialog')
+        memory.innerHTML = icon('M6 3h12v18l-6-4-6 4z') + '项目记忆'
+        memory.onclick = () => {
+            const id = location.pathname.match(/^\/sessions\/([\w-]+)\/?$/)?.[1]
+            if (id) openProjectMemory(client, id)
+        }
+        title.parentElement.after(memory, switcher)
     }
 
     // Offline sessions have no model controls until reopened. Use the header

@@ -53,6 +53,7 @@ internal sealed class Workspace : Panel
         var json = new JavaScriptSerializer();
         return "(() => { if (self !== top || location.origin !== " + json.Serialize(verifiedOrigin) + ") return;\n" +
             Resource("TaskClient.js") + "\n" + Resource("Chat.js") + "\n" + Resource("ChatImages.js") +
+            "\n" + Resource("Handoff.js") + "\n" + Resource("ProjectMemory.js") +
             "\n" + Resource("SessionSwitch.js") + "\n" + Resource("SidebarProjects.js") + "\n" + Resource("Workbench.js") +
             "\nstartWorkbench(" + json.Serialize(Resource("Workbench.css")) +
             ", " + json.Serialize(Resource("logo.svg")) + ", " + json.Serialize(local) + "); })();";
@@ -150,10 +151,15 @@ internal sealed class Workspace : Panel
             var browser = view.CoreWebView2;
             browser.Settings.AreHostObjectsAllowed = false;
             var projects = new SidebarProjects(local, Name);
+            var memory = new ProjectMemory(Program.Data, local, Name);
             browser.Settings.IsWebMessageEnabled = true;
             browser.WebMessageReceived += (s, e) => {
                 if (IsDisposed || view.CoreWebView2 != browser ||
                     !e.Source.StartsWith(origin + "/", StringComparison.Ordinal)) return;
+                if (e.WebMessageAsJson.StartsWith("{", StringComparison.Ordinal)) {
+                    memory.Handle(browser, e.WebMessageAsJson);
+                    return;
+                }
                 if (e.WebMessageAsJson != "\"choose-project\"") {
                     projects.Handle(browser, e.WebMessageAsJson);
                     return;

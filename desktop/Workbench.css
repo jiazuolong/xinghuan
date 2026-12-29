@@ -600,7 +600,7 @@ div[style*="--sidebar-w"]:not(:has([data-testid="session-list-search"] :is(input
     .truncate.font-semibold { min-width: 0; }
     .flex-wrap { flex-wrap: nowrap; min-width: 0; max-width: 48%; overflow: hidden; }
     button { border-radius: 9px; }
-    .xh-rename, .xh-switch {
+    .xh-rename, .xh-switch, .xh-memory {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -610,7 +610,7 @@ div[style*="--sidebar-w"]:not(:has([data-testid="session-list-search"] :is(input
         svg { width: 16px; height: 16px; }
     }
     .xh-rename { width: 27px; height: 27px; margin-inline: -10px -7px; }
-    .xh-switch {
+    .xh-switch, .xh-memory {
         gap: 6px;
         padding: 0 9px;
         font-size: .8rem;
@@ -618,6 +618,9 @@ div[style*="--sidebar-w"]:not(:has([data-testid="session-list-search"] :is(input
         background: var(--app-subtle-bg);
         white-space: nowrap;
     }
+}
+@container (width < 650px) {
+    .max-w-content:has(> .xh-switch) > .xh-memory { width: 32px; gap: 0; font-size: 0; }
 }
 @container (width < 550px) {
     .max-w-content:has(> .xh-switch) > .min-w-0 > .flex { display: none; }
@@ -628,7 +631,7 @@ div[style*="--sidebar-w"]:not(:has([data-testid="session-list-search"] :is(input
 }
 .xh-switch-dialog {
     margin: auto;
-    width: min(450px, 94vw);
+    width: min(530px, 94vw);
     max-height: 92vh;
     padding: 22px;
     border-radius: 20px;
@@ -657,15 +660,92 @@ div[style*="--sidebar-w"]:not(:has([data-testid="session-list-search"] :is(input
     select { cursor: pointer; }
     textarea { resize: vertical; }
     details { margin: 14px 0; }
-    .xh-history { max-height: 23vh; overflow: auto; }
-    form > p:not(:empty) { margin-top: 12px; font-size: .8rem; line-height: 1.65; color: var(--xh-quiet); }
-    form > p[role="alert"]:not(:empty) { color: var(--app-badge-warning-text); }
+    .xh-switch-body > p:not(:empty) { font-size: .8rem; line-height: 1.65; color: var(--xh-quiet); margin-top: 8px; }
+    form > p[role="alert"]:not(:empty) { color: var(--app-badge-warning-text); padding: 8px 22px 0; }
     footer { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
     footer button { border-radius: 10px; padding: 8px 15px; background: var(--app-subtle-bg); }
-    button[type="submit"] { color: var(--app-button-text); background: var(--app-button); }
+    button[type="submit"], .xh-attach-notes { color: var(--app-button-text); background: var(--app-button); }
     footer button:disabled { opacity: .45; }
 }
-.xh-switch-dialog summary, .xh-history summary { color: var(--xh-blue); cursor: pointer; font-size: .82rem; }
+.xh-switch-dialog:has(.xh-switch-body) {
+    padding: 0;
+    overflow: hidden;
+    > form { display: flex; flex-direction: column; max-height: calc(92vh - 2px); }
+    .xh-switch-body { padding: 18px 22px 0; overflow-y: auto; }
+    footer { margin: 0; padding: 14px 22px 18px; }
+    h2, .xh-agents { margin-bottom: 12px; }
+    .xh-payload { margin: 9px 0 0; }
+}
+.xh-switch-dialog .xh-manage { color: var(--xh-blue); font-size: .82rem; margin: 12px 0; }
+.xh-switch-dialog .xh-handoff details { margin-bottom: 0; }
+.xh-handoff summary, .xh-switch-dialog summary, .xh-history summary { color: var(--xh-blue); cursor: pointer; font-size: .82rem; }
+.xh-handoff p, .xh-memory-dialog :is([role="status"], .xh-directory) {
+    font-size: .8rem;
+    color: var(--xh-quiet);
+    line-height: 1.6;
+    margin-block: 8px;
+    overflow-wrap: anywhere;
+}
+.xh-start .xh-handoff { margin-inline: 12px; }
+.xh-pick-list, .xh-payload pre {
+    margin-top: 8px;
+    max-height: 26vh;
+    overflow: auto;
+    border-radius: 12px;
+    border: 1px solid var(--xh-line);
+    overscroll-behavior: contain;
+}
+.xh-payload pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; font-size: .8rem; }
+.xh-handoff .xh-pick-list label {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    cursor: pointer;
+    font-size: .85rem;
+    font-weight: 400;
+    color: var(--app-fg);
+    border-radius: 0;
+    padding: 11px 12px;
+    height: auto;
+    + label { border-top: 1px solid var(--xh-line); }
+    &:hover { background: var(--app-subtle-bg); }
+    input:not(:checked) + span { color: var(--app-hint); }
+    input { accent-color: var(--xh-blue); margin-top: 3px; flex: none; }
+    strong { display: block; font-weight: 500; font-size: .76rem; color: var(--xh-blue); margin-bottom: 4px; }
+    span { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+}
+.xh-memory-dialog {
+    width: min(570px, 94vw);
+    h2 { margin-bottom: 0; }
+    .xh-directory { margin: 4px 0 16px; }
+    .xh-add-note { margin-right: auto; color: var(--xh-blue); }
+    .xh-search:not([hidden]) { display: flex; gap: 10px; }
+    .xh-search input {
+        flex: 1;
+        min-width: 0;
+        border-radius: 10px;
+        padding: 8px 10px;
+        background: var(--app-subtle-bg);
+    }
+    .xh-search button { padding-inline: 8px; color: var(--xh-blue); }
+    [role="alert"] { color: var(--app-badge-warning-text); margin-top: 8px; }
+    .xh-note-editor footer { margin-top: 10px; }
+}
+.xh-notes {
+    max-height: 43vh;
+    overflow: auto;
+    overscroll-behavior: contain;
+    font-size: .875rem;
+    line-height: 1.6;
+    &:not(:has(article)) { padding: 36px 12px; text-align: center; color: var(--app-hint); }
+    article { border-top: 1px solid var(--xh-line); padding: 11px 0; }
+    article > div { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; font-size: .8rem; }
+    span { color: var(--xh-quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: auto; }
+    button { color: var(--xh-blue); flex: none; padding: 2px 6px; border-radius: 6px; }
+    button:hover { background: var(--xh-selected); }
+    button:disabled { color: var(--app-hint); }
+    p { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow-y: auto; }
+}
 .xh-history {
     font-size: .8rem;
     color: var(--app-hint);
@@ -689,6 +769,7 @@ div[style*="--sidebar-w"]:not(:has([data-testid="session-list-search"] :is(input
 }
 .happy-message > .xh-history { text-align: center; border-bottom: 1px solid var(--xh-line); margin-bottom: 18px; }
 .happy-message > .xh-history p { text-align: left; }
+.xh-history p[data-speaker="memory"] { border-left: 3px solid var(--xh-blue); padding-left: 10px; }
 .chat-scroll-content, [data-testid="composer-shell"] > .max-w-content {
     max-width: var(--xh-chat-width);
 }

@@ -39,12 +39,13 @@ New-Item -ItemType Directory -Force -Path "$stage\Background" | Out-Null
 if ($LASTEXITCODE) { throw 'Background Git launcher compilation failed' }
 & $csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ /win32icon:Workbench.ico `
     /win32manifest:app.manifest "/out:$stage\HapiWorkbench.exe" /reference:Microsoft.VisualBasic.dll `
-    /reference:System.Web.Extensions.dll "/reference:$stage\$core" "/reference:$stage\$forms" `
+    /reference:System.Web.Extensions.dll /reference:System.Security.dll "/reference:$stage\$core" "/reference:$stage\$forms" `
     /resource:Workbench.ico,Workbench.ico /resource:WorkbenchDark.ico,WorkbenchDark.ico `
     /resource:logo.svg,logo.svg /resource:Workbench.css,Workbench.css `
     /resource:TaskClient.js,TaskClient.js /resource:Chat.js,Chat.js /resource:ChatImages.js,ChatImages.js `
+    /resource:Handoff.js,Handoff.js /resource:ProjectMemory.js,ProjectMemory.js `
     /resource:SessionSwitch.js,SessionSwitch.js /resource:SidebarProjects.js,SidebarProjects.js /resource:Workbench.js,Workbench.js `
-    Program.cs WindowFrame.cs Connection.cs ConnectionNotice.cs LocalListener.cs Workspace.cs ProjectFolder.cs SidebarProjects.cs HistoryImport.cs
+    Program.cs WindowFrame.cs Connection.cs ConnectionNotice.cs LocalListener.cs Workspace.cs ProjectFolder.cs SidebarProjects.cs ProjectMemory.cs HistoryImport.cs
 if ($LASTEXITCODE) { throw 'Compilation failed' }
 & "$env:NSISDIR\makensis.exe" /V2 /INPUTCHARSET UTF8 Setup.nsi
 if ($LASTEXITCODE) { throw 'Packaging failed' }

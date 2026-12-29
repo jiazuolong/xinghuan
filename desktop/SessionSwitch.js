@@ -3,7 +3,7 @@ function renderTurns(element, turns) {
     for (const [role, text] of turns) {
         const line = document.createElement('p')
         line.dataset.speaker = role
-        line.textContent = text
+        line.textContent = role === 'memory' ? '项目记忆 · ' + text : text
         element.append(line)
     }
 }
@@ -33,7 +33,7 @@ function setupConversationHistory() {
         }
         const latest = document.createElement('div')
         renderTurns(latest, turns.slice(-2))
-        history.append(latest, '已切换代理 · 接续上文')
+        history.append(latest, '已附上背景资料 · 仅供参考')
         message.prepend(history)
     }
     const observer = new MutationObserver(records => {
@@ -55,14 +55,18 @@ function openSessionSwitch(client, agents) {
     dialog.className = 'xh-switch-dialog'
     dialog.setAttribute('aria-labelledby', 'xh-switch-title')
     dialog.innerHTML = `<form>
-        <h2 id="xh-switch-title">切换模型 / 代理</h2>
-        <div class="xh-agents" role="group" aria-label="选择代理"></div>
-        <label>模型<select disabled></select></label>
-        <section hidden>
-            <details><summary></summary><div class="xh-history"></div></details>
-            <label>下一条消息<textarea rows="3" placeholder="接着上文，输入要交给新代理的任务…"></textarea></label>
-        </section>
-        <p role="status">正在读取会话…</p>
+        <div class="xh-switch-body">
+            <h2 id="xh-switch-title">切换模型 / 代理</h2>
+            <div class="xh-agents" role="group" aria-label="选择代理"></div>
+            <label>模型<select disabled></select></label>
+            <section hidden>
+                <div class="xh-handoff"></div>
+                <button type="button" class="xh-manage">管理项目记忆</button>
+                <label>下一条消息<textarea rows="2" placeholder="接着上文，输入要交给新代理的任务…"></textarea></label>
+                <details class="xh-payload"><summary>查看实际发送文本</summary><pre></pre></details>
+            </section>
+            <p role="status">正在读取会话…</p>
+        </div>
         <p role="alert"></p>
         <footer><button type="button">取消</button><button type="submit" disabled>切换模型</button></footer>
     </form>`
@@ -75,7 +79,10 @@ function openSessionSwitch(client, agents) {
     const alert = form.querySelector('[role=alert]')
     const submit = form.querySelector('[type=submit]')
     const cancel = form.querySelector('footer button')
-    let source, agent, catalog, turns, child, delivery, loading = 0, saving = false
+    const preview = next.querySelector('.xh-handoff')
+    const manage = next.querySelector('.xh-manage')
+    const excluded = new Set()
+    let source, agent, catalog, turns, child, delivery, previous, loading = 0, saving = false
     const current = () => dialog.open && location.pathname === route
     const switching = () => agent !== source.metadata.flavor
     const changeRoute = () => { if (location.pathname !== route) dialog.close() }
@@ -90,19 +97,25 @@ function openSessionSwitch(client, agents) {
     dialog.showModal()
 
     function update() {
+        if (turns) next.querySelector('pre').textContent = continuationText(turns, message.value.trim())
         submit.disabled = saving || !catalog || (switching()
             ? !message.value.trim() : model.value === (source.model || ''))
     }
     message.oninput = model.onchange = update
 
-    function showHistory(history) {
-        turns = history
-        next.querySelector('summary').textContent = '将交给 ' + agents[agent].label + ' 的对话摘录（' + turns.length + ' 条）'
-        renderTurns(next.querySelector('.xh-history'), turns)
-        status.textContent = '在原目录用默认审批设置新建同组会话。' + (turns.length
-            ? '只传递最近的对话文字（最多 60 条、12,000 字），不含附件和工具记录。'
-            : '当前没有可接续的文字，只会发送下一条消息。')
+    function showHistory(history, notes) {
+        previous = history
+        handoffPreview(preview, history, notes, excluded, selected => {
+            turns = selected
+            status.textContent = '在原目录按默认审批设置新建同组会话。' + (turns.length
+                ? '仅发送勾选的文字和新消息。' : '仅发送新消息。')
+            update()
+        })
     }
+    manage.onclick = () => openProjectMemory(client, source, notes => {
+        showHistory(previous, notes)
+        if (preview.firstChild) preview.firstChild.open = true
+    })
 
     async function choose(key) {
         const sequence = ++loading
@@ -122,9 +135,10 @@ function openSessionSwitch(client, agents) {
         status.textContent = '正在读取 ' + agents[key].label + ' 模型…'
         model.replaceChildren(new Option('读取中…', ''))
         try {
-            const [choices, history] = await Promise.all([
+            const [choices, history, notes] = await Promise.all([
                 client.models(source.metadata.machineId, key, agents[key].label, source),
-                cross ? client.historyTurns(id) : null
+                cross ? client.history(id) : null,
+                cross ? projectMemory(memoryKey(source)) : null
             ])
             if (sequence !== loading || !current()) return
             catalog = choices
@@ -135,7 +149,7 @@ function openSessionSwitch(client, agents) {
             model.value = cross ? (choices.find(item => item.isDefault) ?? choices[0]).id : source.model || ''
             model.disabled = false
             next.hidden = !cross
-            if (cross) showHistory(history)
+            if (cross) showHistory(history, notes)
             else status.textContent = '在当前会话切换模型，保留消息、草稿和权限设置。'
             update()
         } catch (error) {
@@ -170,9 +184,9 @@ function openSessionSwitch(client, agents) {
                     Object.keys(fresh.agentState?.requests ?? {}).length))
                     throw new Error('请等当前任务结束，或在原会话中停止任务后再切换代理。')
                 if (fresh.contentRevision !== source.contentRevision) {
-                    showHistory(await client.historyTurns(id))
+                    showHistory(await client.history(id), await projectMemory(memoryKey(source)))
                     source = fresh
-                    next.querySelector('details').open = true
+                    if (preview.firstChild) preview.firstChild.open = true
                     alert.textContent = '对话已更新，请检查最新摘录后再发送。'
                     return
                 }
@@ -183,6 +197,7 @@ function openSessionSwitch(client, agents) {
                 // A retry must target this same session, prompt and delivery ID.
                 delivery = { text: continuationText(turns, message.value.trim()), id: 'xh-switch-' + crypto.randomUUID() }
                 model.disabled = message.readOnly = tabs.inert = true
+                preview.inert = manage.disabled = true
             }
             if (!current()) return
             const title = fresh.metadata.name || fresh.metadata.summary?.text || fresh.metadata.promptTitle || message.value.trim().slice(0, 64)

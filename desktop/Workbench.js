@@ -87,7 +87,11 @@ function startWorkbench(css, logo, local) {
                         <select aria-label="会话"><option value="">新建会话</option></select>${chevron}
                     </label>
                     <button type="button" class="xh-reload" hidden>重试</button>
+                    <button type="button" class="xh-memory" hidden>
+                        ${icon('M6 3h12v18l-6-4-6 4z')}项目记忆
+                    </button>
                 </div>
+                <div class="xh-handoff"></div>
                 <p role="status"></p>
                 <div role="alert"></div>
                 <div class="xh-suggestions">
@@ -108,9 +112,12 @@ function startWorkbench(css, logo, local) {
         const alert = home.querySelector('[role=alert]')
         const status = home.querySelector('[role=status]')
         const retry = home.querySelector('.xh-reload')
+        const memory = home.querySelector('.xh-memory')
+        const preview = home.querySelector('.xh-handoff')
+        const excluded = new Set()
         const files = []
         let projects = [], catalog = [], current, ready = false, loading = 0
-        let requested, record, prefix = ''
+        let requested, record, recordHistory, turns = [], attached = []
         let agent = 'codex', lastProject
         const preferences = new Map()
         let localId = crypto.randomUUID()
@@ -127,6 +134,23 @@ function startWorkbench(css, logo, local) {
             localId = crypto.randomUUID()
             if (ready) alert.textContent = ''
             update()
+        }
+        function showContext(notes) {
+            attached = notes
+            handoffPreview(preview, recordHistory ?? { turns: [] }, attached, excluded, selected => {
+                turns = selected
+                edit()
+            })
+        }
+        memory.onclick = () => {
+            const target = projects[project.value]
+            const source = record ?? current ?? { metadata: { machineId: target.machineId, path: target.directory } }
+            openProjectMemory(client, source, notes => {
+                if (attached.length) showContext(notes)
+            }, notes => {
+                showContext(notes)
+                if (preview.firstChild) preview.firstChild.open = true
+            })
         }
         function updateEfforts(preferred) {
             const selected = catalog.find(item => model.value ? item.id === model.value : item.isDefault)
@@ -186,15 +210,20 @@ function startWorkbench(css, logo, local) {
             const sequence = ++loading
             ready = false
             update()
+            memory.hidden = true
             retry.hidden = true
             alert.textContent = ''
             model.replaceChildren(new Option('选择模型', ''))
             effort.replaceChildren(new Option('推理强度', ''))
             model.disabled = effort.disabled = permission.disabled = true
             current = null
-            if (change !== 'agent' || !record) {
-                record = null
-                prefix = ''
+            if (change !== 'agent') {
+                excluded.clear()
+                record = recordHistory = null
+                showContext([])
+            } else if (!record) {
+                recordHistory = null
+                showContext(attached)
             }
             catalog = []
             selectAgent(agent)
@@ -234,10 +263,18 @@ function startWorkbench(css, logo, local) {
                 }
                 const details = session.value ? await client.details(session.value) : null
                 if (sequence !== loading) return
+                if (details && memoryKey(details) !== sidebarKey(target.machineId, target.directory))
+                    throw new Error('会话位置已变更，请重新选择项目。')
                 if (isAnygentRecord(details)) {
+                    const snapshot = await client.history(details.id)
+                    if (sequence !== loading) return
+                    if (!snapshot.turns.length) throw new Error('这条记录没有可接续的对话正文。')
+                    recordHistory = snapshot
                     record = details
+                    showContext(attached)
                     if (change !== 'agent') selectAgent(agents[details.metadata.flavor] ? details.metadata.flavor : 'codex')
                 } else current = details
+                memory.hidden = false
                 if (current) selectAgent(current.metadata?.flavor)
                 else if (!agents[agent]) selectAgent('codex')
                 if (!agents[agent]) {
@@ -250,8 +287,7 @@ function startWorkbench(css, logo, local) {
                     if (sequence !== loading) return
                     catalog = models
                     fillModels(target)
-                    status.textContent = record ? '将在新会话中向 ' + agents[agent].label +
-                        ' 发送最近 60 条历史消息中的最多 12000 字。选择新建会话可取消。' :
+                    status.textContent = record ? '新会话会附上已勾选的 Anygent 摘录。选择新建会话可取消。' :
                         current ? switchHint :
                         agent === 'claude' ? 'Claude Code 使用独立登录。首次使用请在运行机器上执行 claude auth login。' : ''
                 }
@@ -333,12 +369,24 @@ function startWorkbench(css, logo, local) {
             const settings = { model: model.value || undefined, permissionMode: permission.value,
                 [agent === 'codex' ? 'modelReasoningEffort' : 'effort']: effort.value || undefined }
             try {
+                const target = projects[project.value]
+                const key = sidebarKey(target.machineId, target.directory)
+                // A home draft may have stayed open while the user edited or
+                // removed a pin in another session. Require a fresh preview.
+                if (attached.length) {
+                    const notes = await projectMemory(key)
+                    if (JSON.stringify(notes) !== JSON.stringify(attached)) {
+                        showContext(notes)
+                        if (preview.firstChild) preview.firstChild.open = true
+                        throw new Error('项目记忆已更新，请核对后再发送。')
+                    }
+                }
                 if (!current) {
-                    if (record) prefix = await client.historyPrompt(record.id)
                     status.textContent = '正在创建会话…'
-                    const id = await client.spawn(projects[project.value], agent, settings)
+                    const id = await client.spawn(target, agent, settings)
                     // Retain the created session on upload or delivery failure.
-                    current = { id, active: true, metadata: { flavor: agent }, ...settings }
+                    current = { id, active: true, metadata: { flavor: agent, machineId: target.machineId,
+                        path: target.directory }, ...settings }
                     record = null
                     session.add(new Option('刚创建的会话', id))
                     session.value = id
@@ -351,6 +399,8 @@ function startWorkbench(css, logo, local) {
                         if (resumed.metadata?.flavor !== agent) throw new Error('会话代理已变更，请重新选择。')
                         current = resumed
                     }
+                    if (turns.length && memoryKey(await client.details(current.id)) !== key)
+                        throw new Error('会话位置已变更，请重新选择项目。')
                     if (agents[agent]) {
                         await client.configure(current.id, current, settings)
                         Object.assign(current, settings)
@@ -367,8 +417,11 @@ function startWorkbench(css, logo, local) {
                     attachments.push(item.attachment)
                 }
                 status.textContent = '正在发送…'
-                await client.send(current.id, prefix + input.value, attachments, localId)
-                prefix = ''
+                await client.send(current.id, continuationText(turns, input.value), attachments,
+                    turns.length ? 'xh-switch-' + localId : localId)
+                recordHistory = null
+                attached = turns = []
+                preview.replaceChildren()
                 const destination = '/sessions/' + encodeURIComponent(current.id)
                 lastProject = projects[project.value]
                 sidebarProjects.restore(lastProject)
@@ -408,6 +461,10 @@ function startWorkbench(css, logo, local) {
             initialized = true
             ready = false
             current = null
+            memory.hidden = true
+            recordHistory = null
+            excluded.clear()
+            showContext([])
             update()
             selectAgent(selectedAgent)
             switches.inert = true

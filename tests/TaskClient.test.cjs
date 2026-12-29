@@ -3,9 +3,10 @@ const assert = require('node:assert/strict')
 const { readFileSync } = require('node:fs')
 const { runInNewContext } = require('node:vm')
 
-const source = readFileSync(require.resolve('../desktop/TaskClient.js'), 'utf8')
-const { conversationTurns, continuationText, isAnygentRecord } = runInNewContext(
-    source + '\n;({ conversationTurns, continuationText, isAnygentRecord })')
+const source = ['TaskClient', 'Handoff', 'SidebarProjects'].map(name =>
+    readFileSync(require.resolve('../desktop/' + name + '.js'), 'utf8')).join('\n')
+const { visibleTurns, continuationText, isAnygentRecord, planHandoff, sidebarKey } = runInNewContext(
+    source + '\n;({ visibleTurns, continuationText, isAnygentRecord, planHandoff, sidebarKey })')
 
 test('agent handoff includes visible text but excludes queued tasks, tools, reasoning and transcript echoes', () => {
     const output = data => ({ role: 'agent', content: { type: 'output', data } })
@@ -22,19 +23,19 @@ test('agent handoff includes visible text but excludes queued tasks, tools, reas
         { content: { role: 'user', content: 'queued', meta: {} }, invokedAt: null },
         { content: { role: 'user', content: 'echo', meta: { isTranscriptEcho: true } } }
     ]
-    assert.deepEqual(JSON.parse(JSON.stringify(conversationTurns(rows))), [
+    assert.deepEqual(JSON.parse(JSON.stringify(visibleTurns(rows))), [
         ['user', 'question'], ['agent', 'Codex'], ['agent', 'Claude'], ['agent', 'Antigravity']
     ])
 })
 
-test('repeated switches flatten excerpts and keep only the most recent 60 messages', () => {
+test('repeated switches flatten excerpts and keep the opening request within the 60 message limit', () => {
     const original = Array.from({ length: 60 }, (_, i) => ['user', 'message ' + i])
     original[59] = ['agent', 'Use `code`\nnext line']
     const text = continuationText(original, 'follow-up')
     const rows = [{ localId: 'xh-switch-demo', content: { role: 'user', content: { type: 'text', text } } }]
-    const next = conversationTurns(rows)
+    const next = planHandoff(visibleTurns(rows), []).map(item => [item.role, item.text])
     assert.equal(next.length, 60)
-    assert.equal(next[0][1], 'message 1')
+    assert.equal(next[0][1], 'message 0')
     assert.equal(next[58][1], original[59][1])
     assert.equal(next[59][1], 'follow-up')
     assert.equal(continuationText(next, 'again').match(/星环对话摘录/g).length, 1)
@@ -50,7 +51,7 @@ test('history reaches the previous question across pages of tool output', async 
         },
         [path + '&beforeAt=10&beforeSeq=5']: { messages: [{ content: { role: 'user', content: 'question' } }] }
     })
-    const turns = await client.historyTurns('old')
+    const { turns } = await client.history('old')
     assert.deepEqual(Array.from(turns, pair => pair[1]), ['question', 'answer'])
     assert.equal(requests.length, 2)
 })
@@ -69,20 +70,52 @@ test('history transfer uses only prior visible turns in chronological order', as
         { content: { role: 'agent', content: { data: { type: 'message', message: 'after' } } } }
     ]
     const { client, requests } = fixture({ '/sessions/old/messages?limit=60': { messages } })
-    const history = await client.historyPrompt('old')
+    const history = continuationText((await client.history('old')).turns, 'continue')
     assert.match(history, /before.+after/)
     assert.doesNotMatch(history, /hidden/)
     assert.equal(requests.length, 1)
     assert.equal(requests[0][1], undefined)
 })
 
-test('history excerpt is bounded and empty records cannot send messages', async () => {
+test('an oversized turn keeps both ends, empty records yield no context', async () => {
     const messages = [{ content: { role: 'user', content: { type: 'text', text: 'x'.repeat(14000) + 'end' } } }]
     const { client } = fixture({ '/sessions/old/messages?limit=60': { messages } })
-    const text = await client.historyPrompt('old')
+    const text = planHandoff((await client.history('old')).turns, [])[0].text
     assert.ok(text.length < 12200)
     assert.match(text, /end/)
-    await assert.rejects(fixture({ '/sessions/a/messages?limit=60': { messages: [] } }).client.historyPrompt('a'))
+    assert.match(text, /^x+\n\[…节选…\]/)
+    assert.equal((await fixture({ '/sessions/a/messages?limit=60': { messages: [] } }).client.history('a')).turns.length, 0)
+})
+
+test('long sessions sample opening and tail pages without repeating the overlap', async () => {
+    const path = '/sessions/old/messages?limit=60'
+    const page = i => ({
+        messages: [{ id: 'm' + i, content: { role: 'user', content: 'question ' + i } }],
+        page: { hasMore: true, nextBeforeAt: i, nextBeforeSeq: i }
+    })
+    const routes = { [path]: page(5), [path + '&afterAt=0&afterSeq=1']: page(1) }
+    for (let i = 5; i > 2; i--) routes[path + '&beforeAt=' + i + '&beforeSeq=' + i] = page(i - 1)
+    const { client } = fixture(routes)
+    assert.equal((await client.history('old')).partial, true)
+    routes[path + '&afterAt=0&afterSeq=1'].messages.push(...page(2).messages)
+    const result = await client.history('old')
+    assert.equal(result.partial, false)
+    assert.deepEqual(Array.from(result.turns, pair => pair[1]), [1, 2, 3, 4, 5].map(i => 'question ' + i))
+})
+
+test('search sends only this project’s session IDs and rechecks the result scope', async () => {
+    const session = (id, machineId, path) => ({ id, metadata: { machineId, path } })
+    const sessions = [session('a', 'm', 'D:/Report'), session('b', 'm', 'd:/report/'),
+        session('other', 'm', 'D:/Report/raw'), session('remote', 'n', 'D:/Report')]
+    const { client, requests } = fixture({
+        '/sessions': { sessions },
+        '/sessions/content-search': { results: sessions.map(session => ({ session })) }
+    })
+    const { results } = await client.searchProject(sidebarKey('m', 'd:/report'), '格式')
+    assert.deepEqual(requests[1], ['/sessions/content-search', { query: '格式', sessionIds: ['a', 'b'], limit: 50 }])
+    assert.deepEqual(Array.from(results, r => r.session.id), ['a', 'b'])
+    assert.equal((await client.searchProject(sidebarKey('m', '/empty'), '格式')).results.length, 0)
+    assert.equal(requests.length, 3)
 })
 
 function fixture(routes = {}) {
